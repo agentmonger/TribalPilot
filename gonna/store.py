@@ -199,6 +199,20 @@ class Store:
                     " WHERE username=? GROUP BY ctx",
                     (user,)).fetchall()]
 
+    def delete_app(self, name: str) -> dict:
+        """Wipe an app everywhere: its row, all its facts, and every
+        staged proposal targeting it (as ctx or as mentioned app)."""
+        facts = self.db.execute(
+            "DELETE FROM facts WHERE app=?", (name,)).rowcount
+        staged = self.db.execute(
+            "DELETE FROM staged WHERE ctx=? OR app=?",
+            (name, name)).rowcount
+        apps = self.db.execute(
+            "DELETE FROM apps WHERE name=?", (name,)).rowcount
+        self.db.commit()
+        return {"deleted": bool(apps), "facts": facts,
+                "staged": staged}
+
     def delete_fact(self, fact_id: int) -> bool:
         cur = self.db.execute("DELETE FROM facts WHERE id=?",
                               (fact_id,))

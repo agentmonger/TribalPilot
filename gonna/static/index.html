@@ -36,8 +36,14 @@
             margin-top:2px; min-height:14px; }
   .lchip { font-size:9px; line-height:1; padding:2px 5px; border-radius:8px;
            background:#1a2537; color:var(--accent); border:1px solid #2c3a55; }
+  .anode { position:relative; }
+  .adel { position:absolute; top:0; right:2px; opacity:0; border:none;
+          background:none; color:var(--muted); cursor:pointer;
+          font-size:13px; padding:2px 5px; }
+  .anode:hover .adel { opacity:.9; }
+  .adel:hover { color:#ff6b6b; }
   .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
-  input { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
+  input, textarea { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
           background:#101823; color:var(--text); font:inherit; }
   #chat,#tchat { max-height:64vh; overflow-y:auto; padding-right:4px; }
   .q-bubble { margin:10px 0 6px; margin-left:12%; padding:9px 12px; background:#233050;
@@ -56,6 +62,20 @@
               font-size:12px; color:var(--muted); }
   .stagebar span { flex:1; }
   .stagebar button { padding:4px 12px; font-size:12px; }
+  .toast { position:fixed; top:16px; left:50%; transform:translateX(-50%) translateY(-8px);
+           padding:9px 16px; border-radius:8px; font-size:13px; z-index:99;
+           opacity:0; transition:opacity .3s, transform .3s; pointer-events:none;
+           box-shadow:0 4px 18px rgba(0,0,0,.45); }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  .toast.ok  { background:#12351f; border:1px solid #2e7d4f; color:#7de2a8; }
+  .toast.err { background:#3a1520; border:1px solid #a33;      color:#ff9d9d; }
+  /* delete feedback: red blink on failure, crush-and-clear on success */
+  .anode.errblink .adot { animation:errblink .45s ease-in-out 3; }
+  @keyframes errblink { 50% { border-color:#ff5a5a!important; color:#ff5a5a!important;
+    box-shadow:0 0 12px rgba(255,90,90,.8); } }
+  .anode.dying { pointer-events:none; animation:crush .55s ease-in forwards; }
+  @keyframes crush { 35% { transform:scale(1.1) rotate(-4deg); }
+    100% { transform:scale(0) rotate(30deg); opacity:0; } }
   .tdots i { width:6px; height:6px; border-radius:50%; background:var(--accent);
              animation:pulse 1.2s ease-in-out infinite; }
   .tdots i:nth-child(2) { animation-delay:.2s; }
@@ -70,7 +90,9 @@
           padding:3px; cursor:pointer; flex:none; display:inline-flex; }
   .copy:hover { color:var(--accent); }
   .chatbar { display:flex; gap:10px; margin-top:10px; }
-  .chatbar input { flex:1; }
+  .chatbar input, .chatbar textarea { flex:1; }
+  .chatbar textarea { resize:vertical; min-height:38px; max-height:200px;
+          font-family:inherit; line-height:1.4; }
   .chatbar button { flex:0 0 auto; }
   button.primary { background:var(--accent); color:#08111f; border:none; padding:10px 18px;
                    border-radius:6px; font-weight:600; cursor:pointer; }
@@ -102,9 +124,9 @@
   <div class="panel">
     <div id="chat"></div>
     <div class="chatbar">
-      <input id="q" placeholder="ask anything about the app — what it does, how it works, architecture…">
+      <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
       <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()">🎤</button>
-      <button class="primary" onclick="ask()">Ask</button>
+      <button class="primary" title="or Ctrl+Enter" onclick="ask()">Ask</button>
       <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
     </div>
     <div class="small" id="arec-status"></div>
@@ -135,11 +157,11 @@
     </div>
     <div id="tchat"></div>
     <div class="chatbar">
-      <input id="tq" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL">
+      <textarea id="tq" rows="2" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL"></textarea>
       <input id="tfile" type="file" class="hidden">
       <button class="clear" title="attach file" onclick="$('tfile').click()">📎</button>
       <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()">●</button>
-      <button class="primary" onclick="teach()">Send</button>
+      <button class="primary" title="or Ctrl+Enter" onclick="teach()">Send</button>
     </div>
     <div class="small" id="tpend"></div>
     <div id="stagebar" class="stagebar hidden">
@@ -193,7 +215,9 @@ async function loadAppNodes(){
     $(id).innerHTML = (apps.length ? apps.map(a=>{
       const hue = appHue(a), linked = links[a] || [];
       return `
-      <div class="anode ${a===focusApp?'focus':''}" onclick="pickApp('${esc(a)}')">
+      <div class="anode ${a===focusApp?'focus':''}" data-app="${esc(a)}" onclick="pickApp('${esc(a)}')">
+        <button class="adel" title="delete ${esc(a)}"
+          onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>
         <div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>
         <div class="aname">${esc(a)}</div>
         <div class="alinks">${linked.map(b=>
@@ -205,6 +229,48 @@ async function loadAppNodes(){
            title="teach a new application">
          <div class="adot">+</div><div class="aname">new app</div></div>`;
   });
+}
+async function deleteApp(a){
+  // show what it is before asking — a stray click can't wipe it,
+  // and nobody deletes blind
+  const k = await fetch('/api/knowledge?app='+encodeURIComponent(a))
+    .then(r=>r.json()).catch(()=>({}));
+  const cats = k[a] || {};
+  const n = Object.values(cats).reduce((s,v)=>s+v.length,0);
+  const desc = ((cats.description||[])
+    .map(d=>d.text||JSON.stringify(d))[0]||'').slice(0,140);
+  const warn = `delete "${a}"?`
+    + (desc ? `\n\n${desc}` : '')
+    + `\n\n${n} recorded fact${n===1?'':'s'} will be permanently deleted.`
+    + `\ntype the app name to confirm:`;
+  if(!authToken){ toast('sign in on the Teach tab first', false); return; }
+  if(prompt(warn) !== a) return;
+  const r = await fetch('/api/apps/'+encodeURIComponent(a),
+    {method:'DELETE', headers:authHeaders()}).then(r=>r.json())
+    .catch(e=>({error:String(e)}));
+  const els = document.querySelectorAll(`.anode[data-app="${CSS.escape(a)}"]`);
+  if(r.error){
+    els.forEach(n=>{ n.classList.add('errblink');
+      setTimeout(()=>n.classList.remove('errblink'), 1500); });
+    toast('delete failed: '+r.error, false); return;
+  }
+  if(a===focusApp){                    // deleted the app we were on
+    focusApp=''; sessionStorage.removeItem('gonna_app');
+    chat=[]; teachLog=[]; renderChat(); renderTeach();
+  }
+  els.forEach(n=>n.classList.add('dying'));          // crush the node…
+  toast(`deleted "${a}" — ${r.facts||0} fact${r.facts===1?'':'s'} wiped`, true);
+  await new Promise(res=>setTimeout(res,560));       // …then clear the space
+  loadAppNodes(); refreshStageBar();
+}
+function toast(msg, ok){
+  const t = document.createElement('div');
+  t.className = 'toast '+(ok?'ok':'err');
+  t.textContent = msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(()=>t.classList.add('show'));
+  setTimeout(()=>{ t.classList.remove('show');
+    setTimeout(()=>t.remove(), 400); }, ok?2800:4500);
 }
 function pickApp(a){
   if(a===focusApp) return;                    // already selected — keep session
@@ -554,8 +620,9 @@ function show(v){ ['ask','feed','know'].forEach(x=>{
   $('tab-'+x).classList.toggle('active', x===v); });
   if(v==='know') loadKnow(); }
 
-$('q').addEventListener('keydown', e=>{ if(e.key==='Enter') ask(); });
-$('tq').addEventListener('keydown', e=>{ if(e.key==='Enter') teach(); });
+// Enter = newline; send only via the button or Ctrl+Enter
+$('q').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); ask(); }});
+$('tq').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); teach(); }});
 $('lu').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 $('lp').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 renderChat();

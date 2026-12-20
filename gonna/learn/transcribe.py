@@ -31,5 +31,11 @@ def _model():
 
 
 def transcribe(path: str | Path) -> str:
-    segments, _ = _model().transcribe(str(path))
-    return " ".join(s.text.strip() for s in segments).strip()
+    segments, _ = _model().transcribe(
+        str(path),
+        vad_filter=True,                 # drop silence before decoding —
+        condition_on_previous_text=False, # otherwise whisper hallucinates
+    )                                     # "You You You…" on quiet audio
+    parts = [s.text.strip() for s in segments
+             if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
+    return " ".join(parts).strip()

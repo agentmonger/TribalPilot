@@ -344,6 +344,19 @@ def graph():
     return {"apps": store.apps(), "links": store.links()}
 
 
+@app.delete("/api/apps/{name}")
+def delete_app(name: str, x_gonna_token: str | None = Header(None)):
+    _user(x_gonna_token)
+    r = _ctx().delete_app(name)
+    if not r["deleted"]:
+        return {"error": f"no app '{name}'"}
+    # drop in-memory chat history scoped to the app too
+    for k in [k for k in _SESSIONS
+              if k.endswith(f":{name}") or f":{name}:" in k]:
+        _SESSIONS.pop(k, None)
+    return r
+
+
 @app.get("/api/knowledge")
 def knowledge(app: str = ""):
     store = _ctx()
