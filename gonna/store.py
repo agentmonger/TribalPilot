@@ -9,7 +9,9 @@ Code only stores and retrieves — it never interprets.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import sqlite3
 import time
@@ -35,6 +37,20 @@ class Store:
                 created_at  TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS idx_facts_app
                 ON facts(app, category);
+            CREATE TABLE IF NOT EXISTS users(
+                username    TEXT PRIMARY KEY,
+                pass_hash   TEXT NOT NULL,
+                created_at  TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS staged(
+                sid         TEXT NOT NULL,
+                username    TEXT NOT NULL,
+                ctx         TEXT NOT NULL,
+                app         TEXT NOT NULL,
+                category    TEXT NOT NULL,
+                data_json   TEXT NOT NULL,
+                source      TEXT NOT NULL,
+                created_at  TEXT NOT NULL,
+                PRIMARY KEY(username, ctx, sid));
         """)
 
     # ---- apps ----
@@ -113,6 +129,75 @@ class Store:
                         rf"(?![a-z0-9])", blob):
                     out[a].append(b)
         return out
+
+    # ---- users ----
+    def create_user(self, username: str, password: str) -> bool:
+        salt = os.urandom(16).hex()
+        h = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                salt.encode(), 60000).hex()
+        try:
+            self.db.execute(
+                "INSERT INTO users(username, pass_hash, created_at)"
+                " VALUES(?,?,?)",
+                (username.lower(), f"{salt}${h}", _now()))
+            self.db.commit()
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def check_user(self, username: str, password: str) -> bool:
+        r = self.db.execute(
+            "SELECT pass_hash FROM users WHERE username=?",
+            (username.lower(),)).fetchone()
+        if not r:
+            return False
+        salt, h = r["pass_hash"].split("$")
+        return hashlib.pbkdf2_hmac(
+            "sha256", password.encode(), salt.encode(),
+            60000).hex() == h
+
+    # ---- staged facts (expert's pending review buffer, survives
+    # restarts; keyed by user + app-context, not session) ----
+    def stage_put(self, user: str, ctx: str, item: dict) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO staged"
+            "(sid, username, ctx, app, category, data_json, source,"
+            " created_at) VALUES(?,?,?,?,?,?,?,?)",
+            (item["sid"], user, ctx, item["app"], item["category"],
+             json.dumps(item["data"]), item["source"], _now()))
+        self.db.commit()
+
+    def stage_list(self, user: str, ctx: str) -> list[dict]:
+        return [{"sid": r["sid"], "app": r["app"],
+                 "category": r["category"],
+                 "data": json.loads(r["data_json"]),
+                 "source": r["source"]}
+                for r in self.db.execute(
+                    "SELECT * FROM staged WHERE username=? AND ctx=?"
+                    " ORDER BY created_at, sid",
+                    (user, ctx)).fetchall()]
+
+    def stage_delete(self, user: str, ctx: str, sid: str) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM staged WHERE username=? AND ctx=? AND sid=?",
+            (user, ctx, sid))
+        self.db.commit()
+        return cur.rowcount > 0
+
+    def stage_clear(self, user: str, ctx: str) -> int:
+        cur = self.db.execute(
+            "DELETE FROM staged WHERE username=? AND ctx=?",
+            (user, ctx))
+        self.db.commit()
+        return cur.rowcount
+
+    def stage_pending(self, user: str) -> list[dict]:
+        """Contexts with unapplied facts — the resume prompt."""
+        return [{"ctx": r["ctx"], "count": r["n"]}
+                for r in self.db.execute(
+                    "SELECT ctx, COUNT(*) AS n FROM staged"
+                    " WHERE username=? GROUP BY ctx",
+                    (user,)).fetchall()]
 
     def delete_fact(self, fact_id: int) -> bool:
         cur = self.db.execute("DELETE FROM facts WHERE id=?",

@@ -115,8 +115,24 @@
 <section id="view-feed" class="hidden">
   <div class="appview">
   <aside class="apps" id="apps-feed"></aside>
-  <div class="panel">
-    <div class="small" style="margin-bottom:8px">You're the expert — teach me the app. Chat, paste a link, attach a file, or record voice.</div>
+  <div class="panel" id="loginbox">
+    <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in as the expert.</div>
+    <div class="chatbar" style="margin-bottom:8px">
+      <input id="lu" placeholder="username" autocomplete="username">
+      <input id="lp" type="password" placeholder="password" autocomplete="current-password">
+    </div>
+    <div class="chatbar">
+      <button class="primary" onclick="doAuth('login')">log in</button>
+      <button class="clear" onclick="doAuth('signup')">sign up</button>
+      <button class="clear" onclick="doAuth('demo')">continue as demo user</button>
+    </div>
+    <div class="small" id="lmsg" style="margin-top:8px"></div>
+  </div>
+  <div class="panel hidden" id="teachbox">
+    <div class="small" style="margin-bottom:8px">
+      You're the expert — teach me the app. Chat, paste a link, attach a file, or record voice.
+      <span style="float:right">expert: <b id="me"></b> · <a href="#" onclick="doLogout();return false" style="color:var(--accent)">log out</a></span>
+    </div>
     <div id="tchat"></div>
     <div class="chatbar">
       <input id="tq" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL">
@@ -336,6 +352,71 @@ async function toggleAskRec(){
   $('arec-status').textContent='recording… click again to stop';
 }
 
+// ---- expert auth (Teach only — Ask stays open) ----
+let authToken = sessionStorage.getItem('gonna_token') || '';
+let me = sessionStorage.getItem('gonna_user') || '';
+function showAuth(){
+  $('loginbox').classList.toggle('hidden', !!authToken);
+  $('teachbox').classList.toggle('hidden', !authToken);
+  $('me').textContent = me;
+}
+async function doAuth(kind){
+  $('lmsg').textContent = '';
+  const r = await fetch('/api/auth/'+kind, {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:$('lu').value, password:$('lp').value})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  $('lp').value = '';
+  if(r.error){ $('lmsg').textContent = r.error; return; }
+  authToken = r.token; me = r.user;
+  sessionStorage.setItem('gonna_token', authToken);
+  sessionStorage.setItem('gonna_user', me);
+  showAuth(); refreshStageBar(); checkPending();
+}
+
+// staged facts persist across logouts — offer resume or discard
+async function checkPending(){
+  const resp = await fetch('/api/feed/pending',{headers:authHeaders()})
+    .catch(()=>null);
+  if(resp && resp.status===401){           // token died with a restart
+    authToken=''; me='';
+    sessionStorage.removeItem('gonna_token');
+    sessionStorage.removeItem('gonna_user');
+    showAuth(); return;
+  }
+  const pends = resp ? await resp.json().catch(()=>[]) : [];
+  for(const p of (Array.isArray(pends) ? pends : [])){
+    const label = p.ctx==='new' ? 'a new app' : p.ctx;
+    teachLog.push({sys:
+      `you left ${p.count} fact${p.count>1?'s':''} staged for <b>${esc(label)}</b> — ` +
+      `<a href="#" onclick="resumePending('${esc(p.ctx)}');return false" style="color:var(--accent)">resume</a> · ` +
+      `<a href="#" onclick="rejectPending('${esc(p.ctx)}');return false" style="color:var(--accent)">discard</a>`});
+  }
+  if(pends.length) renderTeach();
+}
+async function resumePending(ctx){
+  if(ctx==='new'){ newAppMode=true; focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  else { focusApp=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
+  loadAppNodes(); refreshStageBar(); show('feed');
+}
+async function rejectPending(ctx){
+  const fd = new FormData();
+  if(ctx==='new') fd.append('new_app','1'); else fd.append('app_hint',ctx);
+  const r = await fetch('/api/feed/discard',{method:'POST',
+    headers:authHeaders(), body:fd}).then(r=>r.json()).catch(()=>({}));
+  teachLog.push({sys:`discarded ${r.discarded||0} staged fact${r.discarded===1?'':'s'} for ${esc(ctx)}`});
+  renderTeach(); refreshStageBar();
+}
+async function doLogout(){
+  await fetch('/api/auth/logout',{method:'POST',
+    headers:{'X-Gonna-Token':authToken}});
+  authToken=''; me='';
+  sessionStorage.removeItem('gonna_token');
+  sessionStorage.removeItem('gonna_user');
+  setStageCount(0); showAuth();
+}
+function authHeaders(){ return {'X-Gonna-Token': authToken}; }
+
 // ---- teach thread ----
 sessionStorage.removeItem('gonna_teach');
 let teachLog = [];
@@ -365,7 +446,11 @@ async function teach(){
   teachLog.push({q: label, r: '…', steps: []}); renderTeach();
   const m = teachLog[teachLog.length-1];
   try{
-    const resp = await fetch('/api/feed/stream',{method:'POST', body:fd});
+    const resp = await fetch('/api/feed/stream',{method:'POST',
+      headers:authHeaders(), body:fd});
+    if(resp.status===401){ showAuth();
+      teachLog.push({sys:'sign in first — teaching needs a login'});
+      renderTeach(); return; }
     await readSSE(resp, ev=>{
       if(ev.type==='answer'){
         m.r = ev.text||'(no reply)'; m.tools = ev.tools_used;
@@ -403,13 +488,14 @@ function setStageCount(n){
   $('stagecount').textContent = n ? `${n} fact${n>1?'s':''} staged — not in the registry yet` : '';
 }
 async function refreshStageBar(){
-  const items = await fetch('/api/feed/staged?'+stageQuery())
-    .then(r=>r.json()).catch(()=>[]);
-  setStageCount(items.length);
+  if(!authToken){ setStageCount(0); return; }
+  const items = await fetch('/api/feed/staged?'+stageQuery(),
+    {headers:authHeaders()}).then(r=>r.json()).catch(()=>[]);
+  setStageCount(Array.isArray(items) ? items.length : 0);
 }
 async function reviewStaged(){
-  const items = await fetch('/api/feed/staged?'+stageQuery())
-    .then(r=>r.json()).catch(()=>[]);
+  const items = await fetch('/api/feed/staged?'+stageQuery(),
+    {headers:authHeaders()}).then(r=>r.json()).catch(()=>[]);
   const body = items.length
     ? items.map(s=>`<div class="tstep">#${esc(s.sid)} [${esc(s.category)}] ${esc(s.app)} — ${esc(JSON.stringify(s.data)).slice(0,160)}</div>`).join('')
     : '<div class="tstep">nothing staged</div>';
@@ -417,7 +503,8 @@ async function reviewStaged(){
   renderTeach();
 }
 async function applyStaged(){
-  const r = await fetch('/api/feed/apply',{method:'POST', body:stageParams()})
+  const r = await fetch('/api/feed/apply',{method:'POST',
+    headers:authHeaders(), body:stageParams()})
     .then(r=>r.json()).catch(e=>({error:String(e)}));
   if(r.error){ teachLog.push({sys:'apply failed: '+r.error}); renderTeach(); return; }
   teachLog.push({sys:`✓ applied ${r.applied} fact${r.applied===1?'':'s'} to the registry`});
@@ -426,7 +513,8 @@ async function applyStaged(){
   setStageCount(0); renderTeach(); loadAppNodes();
 }
 async function discardStaged(){
-  const r = await fetch('/api/feed/discard',{method:'POST', body:stageParams()})
+  const r = await fetch('/api/feed/discard',{method:'POST',
+    headers:authHeaders(), body:stageParams()})
     .then(r=>r.json()).catch(e=>({error:String(e)}));
   teachLog.push({sys: r.error ? 'discard failed: '+r.error
                  : `discarded ${r.discarded||0} staged fact${r.discarded===1?'':'s'}`});
@@ -468,10 +556,14 @@ function show(v){ ['ask','feed','know'].forEach(x=>{
 
 $('q').addEventListener('keydown', e=>{ if(e.key==='Enter') ask(); });
 $('tq').addEventListener('keydown', e=>{ if(e.key==='Enter') teach(); });
+$('lu').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
+$('lp').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 renderChat();
 renderTeach();
 loadAppNodes();
+showAuth();
 refreshStageBar();
+if(authToken) checkPending();
 </script>
 </body>
 </html>

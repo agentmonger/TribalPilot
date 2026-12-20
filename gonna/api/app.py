@@ -13,10 +13,11 @@ GET  /                            → static chat UI
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
@@ -42,17 +43,84 @@ def _llm():
 # (tool chatter is dropped to keep context small); last 20 turns
 _SESSIONS: dict[str, list] = {}
 
-# per-session staging buffer — facts the intake agent proposed but
-# the expert hasn't Applied yet; keys match _SESSIONS teach keys
-_STAGED: dict[str, list] = {}
-
-
 def _history(sid: str) -> list:
     return _SESSIONS.setdefault(sid or "default", [])
 
 
-def _staged(sid: str) -> list:
-    return _STAGED.setdefault(sid or "default", [])
+def _staged_ctx(new_app: str, app_hint: str) -> str:
+    return "new" if new_app else (app_hint or "")
+
+
+def _load_staged(store: Store, user: str, ctx: str) -> list:
+    """Pending facts hydrated from the DB — survives restarts."""
+    return store.stage_list(user, ctx)
+
+
+def _sync_staged(store: Store, user: str, ctx: str, buf: list) -> None:
+    """Persist the buffer after the agent ran: apply deletions the
+    agent marked, insert newly proposed facts."""
+    live = {s["sid"] for s in store.stage_list(user, ctx)}
+    for s in buf:
+        if s.get("deleted"):
+            store.stage_delete(user, ctx, s["sid"])
+        elif s["sid"] not in live:
+            store.stage_put(user, ctx, s)
+
+
+# ---- expert auth: teaching writes the registry, so it needs a login.
+# In-memory tokens for now — restart = re-login. Ask stays open.
+_TOKENS: dict[str, str] = {}
+
+
+def _user(token: str | None) -> str:
+    u = _TOKENS.get(token or "")
+    if not u:
+        raise HTTPException(401, "login required on the Teach tab")
+    return u
+
+
+class AuthRequest(BaseModel):
+    username: str
+    password: str = ""
+
+
+@app.post("/api/auth/signup")
+def signup(req: AuthRequest):
+    name = req.username.strip().lower()
+    if len(name) < 2 or len(req.password) < 4:
+        return {"error": "need a username and a 4+ char password"}
+    if not _ctx().create_user(name, req.password):
+        return {"error": "username taken"}
+    token = secrets.token_hex(16)
+    _TOKENS[token] = name
+    return {"token": token, "user": name}
+
+
+@app.post("/api/auth/login")
+def login(req: AuthRequest):
+    name = req.username.strip().lower()
+    if not _ctx().check_user(name, req.password):
+        return {"error": "wrong username or password"}
+    token = secrets.token_hex(16)
+    _TOKENS[token] = name
+    return {"token": token, "user": name}
+
+
+@app.post("/api/auth/demo")
+def demo():
+    """One-click demo expert — auto-created, shared identity."""
+    store = _ctx()
+    if not store.check_user("demo", "demo"):
+        store.create_user("demo", "demo")
+    token = secrets.token_hex(16)
+    _TOKENS[token] = "demo"
+    return {"token": token, "user": "demo"}
+
+
+@app.post("/api/auth/logout")
+def logout(x_gonna_token: str | None = Header(None)):
+    _TOKENS.pop(x_gonna_token or "", None)
+    return {"ok": True}
 
 
 def _remember(sid: str, question: str, answer: str):
@@ -129,7 +197,9 @@ async def feed(notes: str = Form(""),
                app_hint: str = Form(""),
                new_app: str = Form(""),
                session_id: str = Form(""),
-               file: UploadFile | None = File(None)):
+               file: UploadFile | None = File(None),
+               x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
     from ..agent.intake import feed as run
     parts = []
     if notes.strip():
@@ -148,7 +218,9 @@ async def feed(notes: str = Form(""),
         return {"error": "nothing to learn from"}
     store = _ctx()
     llm = _llm()
-    sid = f"teach:{session_id}:{'new' if new_app else app_hint}"
+    ctx = _staged_ctx(new_app, app_hint)
+    sid = f"teach:{user}:{session_id}:{ctx}"
+    buf = _load_staged(store, user, ctx)
     hint = ("NEW app the expert is starting — do NOT attach facts "
             "to any existing app; ask for its name if they haven't "
             "given it") if new_app else app_hint
@@ -157,11 +229,12 @@ async def feed(notes: str = Form(""),
         if not text.strip():
             continue
         r = run(text, store, llm, source=source, hint=hint,
-                history=list(_history(sid)), staged=_staged(sid))
+                history=list(_history(sid)), staged=buf)
         replies.append(r["reply"])
         saved += r.get("saved", [])
         tools += r.get("tools_used", [])
         _remember(sid, text[:500], r["reply"])
+    _sync_staged(store, user, ctx, buf)
     return {"reply": "\n\n".join(replies), "saved": saved,
             "tools_used": tools}
 
@@ -172,7 +245,9 @@ async def feed_stream(notes: str = Form(""),
                       app_hint: str = Form(""),
                       new_app: str = Form(""),
                       session_id: str = Form(""),
-                      file: UploadFile | None = File(None)):
+                      file: UploadFile | None = File(None),
+                      x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
     from ..agent.intake import feed_stream as run
     hint = ("NEW app the expert is starting — do NOT attach facts "
             "to any existing app; ask for its name if they haven't "
@@ -194,7 +269,9 @@ async def feed_stream(notes: str = Form(""),
     def gen():
         store = _ctx()
         llm = _llm()
-        sid = f"teach:{session_id}:{'new' if new_app else app_hint}"
+        ctx = _staged_ctx(new_app, app_hint)
+        sid = f"teach:{user}:{session_id}:{ctx}"
+        buf = _load_staged(store, user, ctx)
         if not parts:
             yield {"type": "answer", "text": "nothing to learn from"}
             return
@@ -207,11 +284,13 @@ async def feed_stream(notes: str = Form(""),
             for ev in run(text, store, llm, source=source,
                           hint=hint,
                           history=list(_history(sid)),
-                          staged=_staged(sid)):
+                          staged=buf):
                 if ev["type"] == "answer":
                     final = ev.get("text", "")
                 yield ev
             _remember(sid, text[:500], final)
+            _sync_staged(store, user, ctx, buf)   # per-part: a client
+                                                # disconnect keeps facts
 
     return _sse(gen())
 
@@ -219,39 +298,39 @@ async def feed_stream(notes: str = Form(""),
 # ---- staged-facts review: the intake agent proposes, the expert applies
 
 @app.get("/api/feed/staged")
-def feed_staged(session_id: str = "", app_hint: str = "",
-                new_app: str = ""):
-    if new_app:
-        app_hint = "new"
-    sid = f"teach:{session_id}:{app_hint}"
-    return [s for s in _staged(sid) if not s.get("deleted")]
+def feed_staged(app_hint: str = "", new_app: str = "",
+                x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    return _ctx().stage_list(user, _staged_ctx(new_app, app_hint))
+
+
+@app.get("/api/feed/pending")
+def feed_pending(x_gonna_token: str | None = Header(None)):
+    """Every context with unapplied facts — the resume prompt."""
+    return _ctx().stage_pending(_user(x_gonna_token))
 
 
 @app.post("/api/feed/apply")
-def feed_apply(session_id: str = Form(""), app_hint: str = Form(""),
-               new_app: str = Form("")):
-    if new_app:
-        app_hint = "new"
-    sid = f"teach:{session_id}:{app_hint}"
+def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
+               x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    ctx = _staged_ctx(new_app, app_hint)
     store = _ctx()
-    pending = [s for s in _staged(sid) if not s.get("deleted")]
+    pending = store.stage_list(user, ctx)
     saved = [{"id": store.save_fact(s["app"], s["category"],
-                                    s["data"], s["source"]),
+                                    s["data"], user),
               "app": s["app"], "category": s["category"]}
              for s in pending]
-    _STAGED.pop(sid, None)
+    store.stage_clear(user, ctx)
     return {"applied": len(saved), "saved": saved}
 
 
 @app.post("/api/feed/discard")
-def feed_discard(session_id: str = Form(""), app_hint: str = Form(""),
-                 new_app: str = Form("")):
-    if new_app:
-        app_hint = "new"
-    sid = f"teach:{session_id}:{app_hint}"
-    n = len([s for s in _staged(sid) if not s.get("deleted")])
-    _STAGED.pop(sid, None)
-    return {"discarded": n}
+def feed_discard(app_hint: str = Form(""), new_app: str = Form(""),
+                 x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    return {"discarded": _ctx().stage_clear(
+        user, _staged_ctx(new_app, app_hint))}
 
 
 @app.get("/api/apps")
