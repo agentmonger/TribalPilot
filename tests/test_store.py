@@ -32,3 +32,22 @@ def test_links(store):
     assert "app2" in links["app1"]
     assert "app1" not in links["app2"]      # mention is one-directional
     assert "app10" not in links["app1"]     # word-boundary: "app1" ⊄ "app10"
+
+
+def test_connections(store):
+    store.save_fact("app1", "location", {"hosts": ["shared_h1"]}, "e")
+    store.save_fact("app2", "location", {"hosts": ["shared_h1"]}, "e")
+    store.save_fact("app2", "notes", {"text": "calls app3"}, "e")
+    store.save_fact("app3", "notes", {"text": "calls app4"}, "e")
+    store.save_fact("app4", "notes", {"text": "leaf"}, "e")
+    c = store.connections("app1")
+    assert c["shared"].get("shared_h1") == ["app2"]
+    assert c["mentions"] == [] and c["paths"] == []
+    c2 = store.connections("app2")
+    assert "app3" in c2["mentions"]         # recorded edge
+    assert "shared_h1" in c2["shared"]      # shared infra detected
+    assert ["app2", "app3", "app4"] in c2["paths"]   # transitive
+    c3 = store.connections("app3")
+    assert "app2" in c3["mentioned_by"]     # reverse edge
+    assert store.connections("ghost") == {
+        "mentions": [], "mentioned_by": [], "shared": {}, "paths": []}

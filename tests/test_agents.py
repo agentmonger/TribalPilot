@@ -76,6 +76,29 @@ def test_delete_fact_tool(store):
     assert store.facts("app1") == []
 
 
+def test_flag_invented(store):
+    store.save_fact("app1", "commands",
+                    {"items": [{"name": "start",
+                                "command": "app1ctl start"}]}, "expert")
+    # verbatim recorded command → untouched
+    out = answer._flag_invented("run it with `app1ctl start`", store)
+    assert "inferred" not in out
+    # invented inline command → flagged, recorded one untouched
+    out = answer._flag_invented(
+        "run `rm -rf /` then `app1ctl start`", store)
+    assert "rm -rf / (inferred)" in out and "`app1ctl start`" in out
+    # invented fenced block → labeled line
+    out = answer._flag_invented("try:\n```sh\n./fake.sh\n```", store)
+    assert "inferred: ./fake.sh" in out
+    # multi-line block: recorded line passes, invented flagged
+    out = answer._flag_invented(
+        "```sh\napp1ctl start\n./madeup.sh\n```", store)
+    assert "app1ctl start" in out and "inferred: ./madeup.sh" in out
+    # plain identifier, no command-shape → never flagged
+    out = answer._flag_invented("restart `app1` tonight", store)
+    assert "inferred" not in out
+
+
 def test_answer_nudge_when_no_tools(store):
     # first reply freelances with zero tool calls → nudged re-run
     store.save_fact("app1", "description", {"text": "order svc"},

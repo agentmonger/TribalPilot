@@ -45,10 +45,19 @@
   .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
   input, textarea { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
           background:#101823; color:var(--text); font:inherit; }
-  #chat,#tchat { max-height:64vh; overflow-y:auto; padding-right:4px; }
-  .q-bubble { margin:10px 0 6px; margin-left:12%; padding:9px 12px; background:#233050;
-              border-radius:10px 10px 2px 10px; white-space:pre-wrap; }
-  .ans { margin:6px 0 16px; margin-right:8%; white-space:pre-wrap; }
+  #chat,#tchat { max-height:64vh; overflow-y:auto; padding-right:6px; }
+  #chat::-webkit-scrollbar,#tchat::-webkit-scrollbar { width:8px; }
+  #chat::-webkit-scrollbar-thumb,#tchat::-webkit-scrollbar-thumb {
+    background:#2c3a55; border-radius:4px; }
+  #chat::-webkit-scrollbar-track,#tchat::-webkit-scrollbar-track {
+    background:transparent; }
+  input:focus, textarea:focus { outline:none; border-color:var(--accent);
+          box-shadow:0 0 0 2px rgba(78,161,255,.15); }
+  .q-bubble { margin:12px 0 6px auto; width:fit-content; max-width:86%;
+              padding:9px 12px; background:#233050;
+              border-radius:10px 10px 2px 10px; white-space:pre-wrap;
+              text-align:left; }
+  .ans { margin:6px 8% 20px 0; white-space:pre-wrap; }
   .sys { color:var(--muted); font-size:13px; margin:8px 0 14px; }
   .thinking { display:flex; align-items:flex-start; gap:9px; color:var(--muted);
               font-size:13px; margin:6px 0 16px; }
@@ -62,11 +71,14 @@
               font-size:12px; color:var(--muted); }
   .stagebar span { flex:1; }
   .stagebar button { padding:4px 12px; font-size:12px; }
-  /* agent reasoning, not recorded fact — visually distinct block */
-  .inferred { color:#a8c7fa; font-style:italic; display:block;
-              background:rgba(96,135,200,.08);
-              border-left:2px solid #4a6fa5;
-              padding:3px 8px; margin:3px 0; border-radius:0 5px 5px 0; }
+  /* agent reasoning, not recorded fact — amber = unverified */
+  .inferred { color:#d9a95c; font-style:italic; }
+  .infer-badge { display:block; width:fit-content; font-size:11px;
+                 color:#d9a95c; border:1px solid #8a6b34; border-radius:5px;
+                 padding:1px 7px; margin-bottom:6px;
+                 font-style:italic; }
+  .rec { color:#ff5a5a !important; }
+  button svg { vertical-align:middle; }
   .toast { position:fixed; top:16px; left:50%; transform:translateX(-50%) translateY(-8px);
            padding:9px 16px; border-radius:8px; font-size:13px; z-index:99;
            opacity:0; transition:opacity .3s, transform .3s; pointer-events:none;
@@ -143,8 +155,8 @@
     <div id="chat"></div>
     <div class="chatbar">
       <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
-      <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()">🎤</button>
-      <button class="primary" title="or Ctrl+Enter" onclick="ask()">Ask</button>
+      <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+      <button class="primary" title="Enter sends · Shift+Enter for a new line" onclick="ask()">Ask</button>
       <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
     </div>
     <div class="small" id="arec-status"></div>
@@ -178,8 +190,8 @@
       <textarea id="tq" rows="2" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL"></textarea>
       <input id="tfile" type="file" class="hidden">
       <button class="clear" title="attach file" onclick="$('tfile').click()">📎</button>
-      <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()">●</button>
-      <button class="primary" title="or Ctrl+Enter" onclick="teach()">Send</button>
+      <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+      <button class="primary" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Send</button>
     </div>
     <div class="small" id="tpend"></div>
     <div id="stagebar" class="stagebar hidden">
@@ -200,6 +212,8 @@
 <script>
 const $ = id => document.getElementById(id);
 const COPY_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const MIC_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+const STOP_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
 
 let sessionId = sessionStorage.getItem('gonna_sid');
 if(!sessionId){ sessionId = crypto.randomUUID(); sessionStorage.setItem('gonna_sid', sessionId); }
@@ -352,7 +366,12 @@ function copyIcon(txt){ return `<button class="copy" title="copy" data-copy="${e
 function renderMd(t){
   return esc(t||'(no answer)').split(/```(?:\w*\n)?/).map((seg,i)=>{
     if(i%2===0) return seg
-      .replace(/(^|\n)([^\n]*inferred[^\n]*)/gi,'$1<span class="inferred">$2</span>')
+      .replace(/(^|\n)([^\n]*inferred[^\n]*)/gi, (m, br, line) =>
+        // the badge + block styling carry the meaning — drop the
+        // redundant "inferred:"/"— not recorded" wording itself
+        br + '<span class="inferred">' +
+        line.replace(/inferred(\s*[—–-]\s*not recorded)?\s*:\s*/gi,'')
+            .replace(/\s*\(inferred\)/gi,'').trim() + '</span>')
       .replace(/\n/g,'<br>');
     const cmd = seg.replace(/```$/,'').trim();
     return `<div class="cmd"><span>${cmd}</span>${copyIcon(cmd)}</div>`;
@@ -403,8 +422,10 @@ function toolsHtml(tools){
     : '';
 }
 function renderMsg(m){
+  const hasInf = m.r && m.r!=='…' && /inferred/i.test(m.r);
   const body = m.r === '…' ? thinkingHtml(m.steps)
-             : renderMd(m.r) + toolsHtml(m.tools);
+             : (hasInf ? '<div class="infer-badge">≈ contains inference — unverified</div>' : '')
+               + renderMd(m.r) + toolsHtml(m.tools);
   return `<div class="q-bubble">${esc(m.q)}</div><div class="ans">${body}</div>`;
 }
 
@@ -442,7 +463,7 @@ async function transcribeToInput(blob, inputEl, statusEl, btn, btnLabel){
   fd.append('audio', blob, 'note.webm');
   const r = await fetch('/api/transcribe',{method:'POST', body:fd})
     .then(r=>r.json()).catch(e=>({error:String(e)}));
-  btn.textContent = btnLabel;
+  btn.innerHTML = btnLabel; btn.classList.remove('rec');
   if(r.error || !r.text){
     statusEl.textContent = r.error ? 'transcribe failed: '+r.error
                                    : 'heard nothing — try again';
@@ -461,10 +482,10 @@ async function toggleAskRec(){
   askRec.onstop = ()=>{
     stream.getTracks().forEach(t=>t.stop());
     transcribeToInput(new Blob(askChunks,{type:'audio/webm'}),
-                      $('q'), $('arec-status'), $('arec-btn'), '🎤');
+                      $('q'), $('arec-status'), $('arec-btn'), MIC_SVG);
   };
   askRec.start();
-  $('arec-btn').textContent='■';
+  $('arec-btn').innerHTML = STOP_SVG; $('arec-btn').classList.add('rec');
   $('arec-status').textContent='recording… click again to stop';
 }
 
@@ -653,9 +674,10 @@ async function toggleRec(){
   recorder.onstop = ()=>{
     stream.getTracks().forEach(t=>t.stop());
     transcribeToInput(new Blob(chunks,{type:'audio/webm'}),
-                      $('tq'), $('tpend'), $('rec-btn'), '●');
+                      $('tq'), $('tpend'), $('rec-btn'), MIC_SVG);
   };
-  recorder.start(); $('rec-btn').textContent='■ stop';
+  recorder.start(); $('rec-btn').innerHTML = STOP_SVG;
+  $('rec-btn').classList.add('rec');
 }
 
 // ---- knowledge view ----
@@ -675,9 +697,9 @@ function show(v){ ['ask','feed','know'].forEach(x=>{
   $('tab-'+x).classList.toggle('active', x===v); });
   if(v==='know') loadKnow(); }
 
-// Enter = newline; send only via the button or Ctrl+Enter
-$('q').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); ask(); }});
-$('tq').addEventListener('keydown', e=>{ if(e.key==='Enter' && e.ctrlKey){ e.preventDefault(); teach(); }});
+// Enter (or Ctrl+Enter) sends; Shift+Enter is a newline
+$('q').addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); ask(); }});
+$('tq').addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); teach(); }});
 $('lu').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 $('lp').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 renderChat();

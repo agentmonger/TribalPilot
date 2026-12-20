@@ -36,21 +36,21 @@ def _flag_invented(answer: str, store: Store) -> str:
         lines = [l.strip() for l in cmd.splitlines() if l.strip()]
         if len(lines) > 1:
             # multi-line block: recorded lines keep their authority,
-            # invented ones are flagged individually
+            # invented ones get the inferred marker individually
             segs[i] = "\n" + "\n".join(
-                l if in_record(l) else f"inferred — not recorded: {l}"
+                l if in_record(l) else f"inferred: {l}"
                 for l in lines) + "\n"
         else:
-            segs[i] = ("\ninferred (NOT in the registry — "
-                       "verify before running): " + cmd + "\n")
+            segs[i] = "\ninferred: " + cmd + "\n"
     # inline `cmd` spans that look command-ish (spaces, paths,
-    # scripts) get the same treatment — `app3` alone is fine
+    # scripts) get the same treatment — flag trails the token so
+    # the sentence stays readable; `app3` alone is fine
     for i in range(0, len(segs), 2):
         def fix(m):
             cmd = m.group(1)
             if (re.search(r"[\s/\\]|\.\w+$", cmd)
                     and not in_record(cmd)):
-                return f"inferred — not recorded: {cmd}"
+                return f"{cmd} (inferred)"
             return m.group(0)
         segs[i] = re.sub(r"`([^`\n]+)`", fix, segs[i])
     return "".join(segs)

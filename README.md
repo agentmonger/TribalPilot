@@ -9,6 +9,10 @@ code is only persistence, tools, HTTP, and UI.
   reviews and hits Apply, so nothing unvetted reaches the registry.
 - **Answer agent** — any user question is answered from recorded
   knowledge via read-only tools (Ask is open; Teach requires login).
+  Where the record runs out it may reason (connections, org
+  conventions, general ops knowledge) — every inferred line is
+  labeled `inferred:` and rendered amber in the UI, and a code
+  guard relabels any code span that isn't verbatim in the registry.
 
 ## Run
 

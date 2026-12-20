@@ -92,12 +92,11 @@ Rules:
   never wear the same confidence.
 - When nothing is recorded for what's asked: still try to help.
   Companies run their apps uniformly — call get_category_facts to
-  see how OTHER apps here are started, stopped, located, logged;
-  offer that pattern for this app, marked "inferred:". Inferred
-  guidance describes WHAT to do in plain words ("check it's
-  healthy first, then restart") — it NEVER produces commands,
-  hostnames, paths, or env vars; a token inside a code block must
-  be copied verbatim from a fact or it doesn't appear. And never
+  see how OTHER apps here are started, stopped, located, logged.
+  Then put your guidance on its own lines starting "inferred:",
+  quoting the real pattern from those apps (e.g. "inferred: apps
+  here run via /opt/<name>/bin/<name>ctl — the pattern app1
+  uses") instead of inventing new literals for this app. Never
   attribute inference to "the runbook notes" or recorded facts —
   inference is yours, not the registry's. Close by pointing at
   the fix: "the expert can record this on the Teach tab."
