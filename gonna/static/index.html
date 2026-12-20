@@ -19,7 +19,21 @@
   .appview .panel { flex:1; min-width:0; }
   .apps { width:150px; flex:none; background:var(--panel); border:1px solid #26314a;
           border-radius:10px; padding:16px 8px; display:flex; flex-direction:column;
-          gap:6px; align-items:center; }
+          gap:6px; align-items:center; position:relative; }
+  .apps svg.edges { position:absolute; inset:0; z-index:0; pointer-events:none; }
+  .apps .anode, .apps .small { position:relative; z-index:1; }
+  .asearch { width:100%; box-sizing:border-box; background:#0d141f;
+             border:1px solid #26314a; border-radius:6px; color:var(--text);
+             font-size:11px; padding:5px 7px; }
+  .anodes { width:100%; display:flex; flex-direction:column; gap:6px;
+            align-items:center; position:relative; overflow-y:auto;
+            max-height:calc(100vh - 200px); }
+  .anode.dim { opacity:.32; }
+  .anode.dim .adot { width:30px; height:30px; font-size:10px; }
+  .anode.dim:hover { opacity:.75; }
+  .osep { font-size:10px; color:var(--muted); letter-spacing:.6px;
+          padding:3px 0; width:80%; text-align:center;
+          border-top:1px dashed #26314a; }
   .apps .small { text-align:center; }
   .anode { cursor:pointer; text-align:center; width:100%; padding:4px 0; }
   .adot { width:42px; height:42px; border-radius:50%; border:2px solid var(--accent);
@@ -32,10 +46,6 @@
   .anode.new.focus .adot { border-color:var(--accent); border-style:solid; }
   .aname { font-size:12px; color:var(--muted); word-break:break-all; }
   .anode.focus .aname { color:var(--text); font-weight:600; }
-  .alinks { display:flex; gap:3px; flex-wrap:wrap; justify-content:center;
-            margin-top:2px; min-height:14px; }
-  .lchip { font-size:9px; line-height:1; padding:2px 5px; border-radius:8px;
-           background:#1a2537; color:var(--accent); border:1px solid #2c3a55; }
   .anode { position:relative; }
   .adel { position:absolute; top:0; right:2px; opacity:0; border:none;
           background:none; color:var(--muted); cursor:pointer;
@@ -155,7 +165,9 @@
 
 <section id="view-ask">
   <div class="appview">
-  <aside class="apps" id="apps-ask"></aside>
+  <aside class="apps"><input class="asearch" id="asearch-ask"
+    placeholder="filter apps…" oninput="setQuery(this.value)">
+    <div class="anodes" id="apps-ask"></div></aside>
   <div class="panel">
     <div id="chat"></div>
     <div class="chatbar">
@@ -171,7 +183,9 @@
 
 <section id="view-feed" class="hidden">
   <div class="appview">
-  <aside class="apps" id="apps-feed"></aside>
+  <aside class="apps"><input class="asearch" id="asearch-feed"
+    placeholder="filter apps…" oninput="setQuery(this.value)">
+    <div class="anodes" id="apps-feed"></div></aside>
   <div class="panel" id="loginbox">
     <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in as the expert.</div>
     <div class="chatbar" style="margin-bottom:8px">
@@ -244,31 +258,118 @@ function appAbbr(name){
     ? parts.map(p=>p[0]).join('').slice(0,3)          // payment-svc → PS
     : name.slice(0,2)).toUpperCase();
 }
+// rail filter state — one query shared by both tabs
+let appQuery = '';
+function setQuery(v){
+  appQuery = v;
+  ['asearch-ask','asearch-feed'].forEach(i=>{
+    const e = $(i); if(e && e.value!==v) e.value = v;
+  });
+  renderAppNodes();            // re-filter from cache — no refetch per key
+}
+// fuzzy match — substring, then abbreviation, then subsequence so
+// typos and skipped chars still find the app: 'ordr' → order-api,
+// 'pyu' → pay-ui, 'oa' → order-api via the OA badge
+function appMatch(name){
+  const q = appQuery.trim().toLowerCase();
+  if(!q) return true;
+  const n = name.toLowerCase();
+  if(n.includes(q) || appAbbr(name).toLowerCase().includes(q)) return true;
+  let i = 0;
+  for(const c of n){ if(c===q[i]) i++; }
+  return i >= q.length;
+}
+let lastGraph = {apps:[], links:{}};
 async function loadAppNodes(){
   const g = await fetch('/api/graph').then(r=>r.json())
     .catch(()=>({apps:[],links:{}}));
-  const apps = g.apps || [], links = g.links || {};
+  lastGraph = {apps:g.apps||[], links:g.links||{}};
+  renderAppNodes();
+}
+function renderAppNodes(){
+  const apps = lastGraph.apps, links = lastGraph.links;
   if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  // focus-neighborhood ordering — at 100+ apps the rail shows the
+  // selected app first, its direct links right under, everything
+  // else shrunk and faded under a separator (nothing dimmed when
+  // no app is focused)
+  const near = focusApp ? new Set(links[focusApp]||[]) : new Set();
+  const dimmed = focusApp
+    ? new Set(apps.filter(a=>a!==focusApp && !near.has(a)))
+    : new Set();
+  const ordered = focusApp
+    ? [focusApp, ...apps.filter(a=>near.has(a)),
+       ...apps.filter(a=>dimmed.has(a))]
+    : apps;
+  const shown = ordered.filter(appMatch);
+  // edges: focused → only inside the immediate neighborhood; else all
+  const vis = focusApp ? new Set([focusApp, ...near]) : null;
+  const pairs = new Set();
+  apps.forEach(a=> (links[a]||[]).forEach(b=>{
+    if(apps.includes(b) && (!vis || (vis.has(a) && vis.has(b))))
+      pairs.add([a,b].sort().join('|'));
+  }));
+  lastPairs = pairs;
   ['apps-ask','apps-feed'].forEach(id=>{
     if(!$(id)) return;
-    $(id).innerHTML = (apps.length ? apps.map(a=>{
-      const hue = appHue(a), linked = links[a] || [];
-      return `
-      <div class="anode ${a===focusApp?'focus':''}" data-app="${esc(a)}" title="${esc(a)} — click to focus" onclick="pickApp('${esc(a)}')">
+    let sepDone = false;
+    $(id).innerHTML = (shown.length ? shown.map(a=>{
+      const dim = dimmed.has(a);
+      const sep = (dim && !sepDone)
+        ? (sepDone=true,
+           `<div class="osep">${dimmed.size} other app${dimmed.size===1?'':'s'}</div>`)
+        : '';
+      const hue = appHue(a);
+      return sep + `
+      <div class="anode ${a===focusApp?'focus':''} ${dim?'dim':''}" data-app="${esc(a)}" title="${esc(a)} — click to focus" onclick="pickApp('${esc(a)}')">
         <button class="adel" title="delete ${esc(a)}"
           onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>
         <div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>
         <div class="aname">${esc(a)}</div>
-        <div class="alinks">${linked.map(b=>
-          `<span class="lchip" title="facts mention ${esc(b)}">↔ ${esc(b)}</span>`).join('')}</div>
       </div>`;
     }).join('')
-      : '<div class="small">no apps yet — teach me on the Teach tab</div>')
+      : (apps.length
+         ? '<div class="small">no apps match the filter</div>'
+         : '<div class="small">no apps yet — teach me on the Teach tab</div>'))
       + `<div class="anode new ${newAppMode?'focus':''}" onclick="newApp()"
            title="teach a new application">
          <div class="adot">+</div><div class="aname">new app</div></div>`;
+    drawEdges($(id), pairs);
   });
 }
+// svg overlay of connection edges — curves bow left of the nodes so a
+// link spanning several apps reads as a bracket, not a strike-through;
+// ends hide under the opaque dots so lines look anchored to the rim
+let lastPairs = new Set();
+function drawEdges(rail, pairs){
+  rail.querySelector('svg.edges')?.remove();
+  if(!pairs.size) return;
+  const r = rail.getBoundingClientRect();
+  const pt = a=>{
+    const d = rail.querySelector(`.anode[data-app="${CSS.escape(a)}"] .adot`);
+    if(!d) return null;
+    const b = d.getBoundingClientRect();
+    // content coords: rail scrolls, so offset by how far it's scrolled
+    return {x:b.left+b.width/2-r.left,
+            y:b.top+b.height/2-r.top+rail.scrollTop};
+  };
+  const paths = [...pairs].map(p=>{
+    const [a,b] = p.split('|'), pa = pt(a), pb = pt(b);
+    if(!pa || !pb) return '';
+    const dx = 24;
+    return `<path d="M ${pa.x} ${pa.y} C ${pa.x-dx} ${pa.y}, ${pb.x-dx} ${pb.y}, ${pb.x} ${pb.y}"` +
+      ` fill="none" stroke="hsl(${appHue(a)},60%,55%)" stroke-opacity=".4"` +
+      ` stroke-width="1.6"><title>${esc(a)} ↔ ${esc(b)}</title></path>`;
+  }).join('');
+  // svg must cover the whole scrollable height, not just the viewport
+  const h = Math.max(r.height, rail.scrollHeight);
+  rail.insertAdjacentHTML('afterbegin',
+    `<svg class="edges" viewBox="0 0 ${r.width} ${h}"` +
+    ` width="${r.width}" height="${h}">${paths}</svg>`);
+}
+window.addEventListener('resize', ()=>{
+  ['apps-ask','apps-feed'].forEach(id=>{ if($(id)) drawEdges($(id), lastPairs); });
+});
 // one styled modal for every confirm — native confirm/prompt can't
 // be themed and block the tab. opts.inputs renders multiple fields;
 // opts.mustMatch requires field 0 and 1 to agree (retype-to-confirm);

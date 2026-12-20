@@ -109,6 +109,27 @@ def test_config_endpoint(tmp_path, monkeypatch):
     assert j["agent_secs"] > 0 and j["intake_secs"] > 0
 
 
+def test_graph_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    # seed two linked apps straight into the store the API will open
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.save_fact("order-api", "dependencies",
+                {"text": "calls pay-ui via edge-gw"}, "expert")
+    s.save_fact("pay-ui", "dependencies",
+                {"text": "front-end; api is order-api"}, "expert")
+    s.save_fact("etl-batch", "description",
+                {"text": "standalone job"}, "expert")
+    c = TestClient(app_mod.app)
+    j = c.get("/api/graph").json()
+    assert set(j["apps"]) == {"order-api", "pay-ui", "etl-batch"}
+    assert "pay-ui" in j["links"]["order-api"]
+    assert "order-api" in j["links"]["pay-ui"]
+    assert j["links"]["etl-batch"] == []
+
+
 def test_delete_app_endpoint(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod
