@@ -49,7 +49,10 @@ Three tabs: **Ask** (open, session memory, SSE step stream),
 **Teach** (login-gated; email signup + confirmation, or "demo user";
 facts stage for review → Apply/Discard), **Knowledge** (per-app fact
 view). Left rail lists app nodes (hue + abbreviation per name),
-`+ new app`, and hover-× delete (type-the-name modal).
+`+ new app` (name-twice modal → `POST /api/apps`), and hover-×
+delete (type-the-name modal → `DELETE /api/apps/{app}`). Both are
+login-gated; the agents never create/delete apps via chat — the
+prompts point users at the rail.
 
 ## Conventions
 

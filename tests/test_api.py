@@ -60,6 +60,22 @@ def test_signup_confirm_login(tmp_path, monkeypatch):
     assert r.json()["error"]
 
 
+def test_create_app_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    assert c.post("/api/apps", json={"name": "app9"}).status_code == 401
+    tok = c.post("/api/auth/demo").json()["token"]
+    H = {"X-Gonna-Token": tok}
+    r = c.post("/api/apps", json={"name": "App 9"}, headers=H)
+    assert r.json() == {"ok": True, "app": "app9"}   # normalized
+    r = c.post("/api/apps", json={"name": "app9"}, headers=H)
+    assert "already exists" in r.json()["error"]
+    assert c.get("/api/apps").json() == ["app9"]
+
+
 def test_feed_rejects_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod

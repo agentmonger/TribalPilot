@@ -263,13 +263,19 @@ async function loadAppNodes(){
   });
 }
 // one styled modal for every confirm — native confirm/prompt can't
-// be themed and block the tab
+// be themed and block the tab. opts.inputs renders multiple fields;
+// opts.mustMatch requires field 0 and 1 to agree (retype-to-confirm);
+// opts.inputMatch (single field) requires an exact string (delete).
 function modal(title, body, onConfirm, opts={}){
+  const fields = opts.inputs ||
+    (opts.input ? [{placeholder: opts.input}] : []);
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="modal"><h4>${esc(title)}</h4>`
     + (body ? `<div class="mtext">${esc(body)}</div>` : '')
-    + (opts.input ? `<input id="m-in" placeholder="${esc(opts.input)}">` : '')
+    + fields.map((f,i)=>
+        `<input data-mi="${i}" placeholder="${esc(f.placeholder)}">`)
+      .join('')
     + `<div class="mbtns"><button class="clear" id="m-no">cancel</button>`
     + `<button class="primary ${opts.danger?'danger':''}" id="m-yes">`
     + `${esc(opts.confirmLabel||'ok')}</button></div></div>`;
@@ -278,14 +284,20 @@ function modal(title, body, onConfirm, opts={}){
   ov.addEventListener('click', e=>{ if(e.target===ov) close(); });
   ov.querySelector('#m-no').onclick = close;
   ov.querySelector('#m-yes').onclick = ()=>{
-    const v = opts.input ? ov.querySelector('#m-in').value.trim() : null;
-    if(opts.input && v !== opts.inputMatch){
-      ov.querySelector('#m-in').style.borderColor = '#a33';
-      return;                                    // wrong name → stays open
-    }
-    close(); onConfirm(v);
+    const ins = [...ov.querySelectorAll('[data-mi]')];
+    const vals = ins.map(el=>el.value.trim());
+    let bad = false;
+    ins.forEach((el,i)=>{
+      const miss = !vals[i]
+        || (opts.mustMatch && i===1 && vals[0]!==vals[1])
+        || (i===0 && opts.inputMatch && vals[0]!==opts.inputMatch);
+      el.style.borderColor = miss ? '#a33' : '';
+      bad = bad || miss;
+    });
+    if(bad) return;                              // stays open
+    close(); onConfirm(...vals);
   };
-  const inp = ov.querySelector('#m-in');
+  const inp = ov.querySelector('[data-mi]');
   if(inp) inp.focus();
 }
 async function deleteApp(a){
@@ -343,13 +355,26 @@ function pickApp(a){
   });
 }
 function newApp(){
-  if(newAppMode) return;
-  focusApp = ''; newAppMode = true;
-  sessionStorage.removeItem('gonna_app');
-  chat = []; teachLog = [{sys:'new app — start by telling me its name'}];
-  renderChat(); renderTeach();
-  show('feed');
-  loadAppNodes(); refreshStageBar();
+  if(!authToken){
+    toast('sign in on the Teach tab to create an app', false);
+    show('feed'); return;
+  }
+  modal('new application',
+    'the app appears on the rail right away — teach it from here.',
+    async names=>{
+      const r = await fetch('/api/apps',{method:'POST',
+        headers:{...authHeaders(),'Content-Type':'application/json'},
+        body:JSON.stringify({name:names[0]})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error){ toast('create failed: '+r.error, false); return; }
+      adoptApp(r.app);
+      chat=[]; teachLog=[{sys:`<b>${esc(r.app)}</b> created — teach me about it`}];
+      renderChat(); renderTeach(); show('feed');
+      loadAppNodes(); refreshStageBar();
+    },
+    {inputs:[{placeholder:'app name'},
+             {placeholder:'type it again to confirm'}],
+     mustMatch:true, confirmLabel:'create'});
 }
 
 function esc(s){ const d=document.createElement('div'); d.textContent=asText(s); return d.innerHTML; }

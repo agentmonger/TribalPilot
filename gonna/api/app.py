@@ -182,6 +182,26 @@ def _sse(gen):
                              media_type="text/event-stream")
 
 
+class AppRequest(BaseModel):
+    name: str
+
+
+@app.post("/api/apps")
+def create_app(req: AppRequest,
+               x_gonna_token: str | None = Header(None)):
+    """Explicit app creation — the rail's "+ new app" modal.
+    Apps still also spring from a first applied fact (intake path)."""
+    user = _user(x_gonna_token)
+    name = re.sub(r"\s+", "", req.name.strip().lower())
+    if len(name) < 2:
+        return {"error": "need an app name (2+ chars)"}
+    store = _ctx()
+    if name in store.apps():
+        return {"error": f'"{name}" already exists'}
+    store.add_app(name, {"created_by": user})
+    return {"ok": True, "app": name}
+
+
 @app.post("/api/ask")
 def ask(req: AskRequest):
     from ..agent.answer import ask as run
