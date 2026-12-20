@@ -203,8 +203,10 @@ def create_app(req: AppRequest,
     Apps still also spring from a first applied fact (intake path)."""
     user = _user(x_gonna_token)
     name = re.sub(r"\s+", "", req.name.strip().lower())
-    if len(name) < 2:
-        return {"error": "need an app name (2+ chars)"}
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
+        return {"error": f"\"{req.name}\" isn't a usable app name — "
+                         "letters/digits plus -_. and it must start "
+                         "with a letter or digit"}
     store = _ctx()
     if name in store.apps():
         return {"error": f'"{name}" already exists'}
