@@ -98,6 +98,21 @@ def ask_stream(req: AskRequest):
     return _sse(gen())
 
 
+@app.post("/api/transcribe")
+async def transcribe_audio(audio: UploadFile = File(...)):
+    """Audio → text only. The UI puts the transcript in the input
+    box so the user can fix mishears before sending."""
+    UPLOADS_DIR.mkdir(exist_ok=True)
+    dest = UPLOADS_DIR / Path(audio.filename or "t.webm").name
+    with dest.open("wb") as f:
+        shutil.copyfileobj(audio.file, f)
+    try:
+        from ..learn.transcribe import transcribe
+        return {"text": transcribe(dest)}
+    except Exception as e:                              # noqa: BLE001
+        return {"error": f"couldn't transcribe audio: {e}"}
+
+
 @app.post("/api/ask-audio")
 async def ask_audio(audio: UploadFile = File(...),
                     session_id: str = Form(""),

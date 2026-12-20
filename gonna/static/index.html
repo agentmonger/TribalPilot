@@ -254,34 +254,33 @@ async function ask(){
 }
 function clearChat(){ chat=[]; saveChat(); renderChat(); }
 
-// ---- voice ask ----
+// ---- voice (both tabs): record → transcribe → editable input ----
+async function transcribeToInput(blob, inputEl, statusEl, btn, btnLabel){
+  statusEl.textContent = 'transcribing…';
+  const fd = new FormData();
+  fd.append('audio', blob, 'note.webm');
+  const r = await fetch('/api/transcribe',{method:'POST', body:fd})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  btn.textContent = btnLabel;
+  if(r.error || !r.text){
+    statusEl.textContent = r.error ? 'transcribe failed: '+r.error
+                                   : 'heard nothing — try again';
+    return;
+  }
+  inputEl.value = (inputEl.value.trim() ? inputEl.value.trim()+' ' : '') + r.text;
+  inputEl.focus();
+  statusEl.textContent = 'review the text, fix mishears, hit Send';
+}
 let askRec=null, askChunks=[];
 async function toggleAskRec(){
   if(askRec && askRec.state==='recording'){ askRec.stop(); return; }
   const stream = await navigator.mediaDevices.getUserMedia({audio:true});
   askChunks=[]; askRec = new MediaRecorder(stream);
   askRec.ondataavailable = e=>askChunks.push(e.data);
-  askRec.onstop = async ()=>{
-    $('arec-btn').textContent='🎤'; $('arec-status').textContent='transcribing…';
+  askRec.onstop = ()=>{
     stream.getTracks().forEach(t=>t.stop());
-    chat.push({q:'🎤 voice question', r:'…', steps:[]}); renderChat();
-    const fd = new FormData();
-    fd.append('audio', new Blob(askChunks,{type:'audio/webm'}), 'q.webm');
-    fd.append('session_id', sessionId);
-    if(focusApp) fd.append('app', focusApp);
-    const m = chat[chat.length-1];
-    try{
-      const resp = await fetch('/api/ask-audio/stream',{method:'POST',body:fd});
-      await readSSE(resp, ev=>{
-        if(ev.type==='heard'){ m.q = '🎤 '+ev.text; m.steps.push(evText(ev)); }
-        else if(ev.type==='answer'){ m.r = ev.text||'(no answer)'; m.tools = ev.tools_used; }
-        else { m.steps.push(evText(ev)); }
-        m.steps = m.steps.slice(-8);
-        renderChat();
-      });
-    }catch(e){ m.r = 'connection error: '+e; }
-    $('arec-status').textContent='';
-    saveChat(); renderChat();
+    transcribeToInput(new Blob(askChunks,{type:'audio/webm'}),
+                      $('q'), $('arec-status'), $('arec-btn'), '🎤');
   };
   askRec.start();
   $('arec-btn').textContent='■';
@@ -291,7 +290,7 @@ async function toggleAskRec(){
 // ---- teach thread ----
 sessionStorage.removeItem('gonna_teach');
 let teachLog = [];
-let pendFile = null, audioBlob = null;
+let pendFile = null;
 let recorder = null, chunks = [];
 
 function saveTeach(){}
@@ -309,11 +308,10 @@ async function teach(){
   if(/^https?:\/\/\S+$/.test(text)){ fd.append('link', text); label = '🔗 ' + text; }
   else if(text) fd.append('notes', text);
   if(pendFile){ fd.append('file', pendFile); label = (label?label+' ':'')+`📎 ${pendFile.name}`; }
-  if(audioBlob){ fd.append('audio', audioBlob, 'note.webm'); label = (label?label+' ':'')+'🎤 voice note'; }
   fd.append('session_id', sessionId);
   if(focusApp) fd.append('app_hint', focusApp);
   if(!label) return;
-  $('tq').value=''; pendFile=null; audioBlob=null; $('tfile').value=''; $('tpend').textContent='';
+  $('tq').value=''; pendFile=null; $('tfile').value=''; $('tpend').textContent='';
   teachLog.push({q: label, r: '…', steps: []}); saveTeach(); renderTeach();
   const m = teachLog[teachLog.length-1];
   try{
@@ -335,9 +333,11 @@ async function toggleRec(){
   const stream = await navigator.mediaDevices.getUserMedia({audio:true});
   chunks=[]; recorder = new MediaRecorder(stream);
   recorder.ondataavailable = e=>chunks.push(e.data);
-  recorder.onstop = ()=>{ audioBlob = new Blob(chunks,{type:'audio/webm'});
-    $('tpend').textContent='🎤 clip attached — hit Send';
-    $('rec-btn').textContent='●'; stream.getTracks().forEach(t=>t.stop()); };
+  recorder.onstop = ()=>{
+    stream.getTracks().forEach(t=>t.stop());
+    transcribeToInput(new Blob(chunks,{type:'audio/webm'}),
+                      $('tq'), $('tpend'), $('rec-btn'), '●');
+  };
   recorder.start(); $('rec-btn').textContent='■ stop';
 }
 
