@@ -27,18 +27,19 @@ class AgentLLM:
         self.base = (base or config.OLLAMA_URL).rstrip("/")
         self.model = model or config.MODEL
         self.llm = ChatOllama(model=self.model, base_url=self.base,
-                              temperature=0.1)
+                              temperature=config.TEMPERATURE)
         self._up_at = 0.0
         self._up = False
 
     def up(self) -> bool:
         if config.AGENT_OFF:
             return False
-        if time.time() - self._up_at < 30:
+        if time.time() - self._up_at < config.HEALTH_SECS:
             return self._up
         try:
-            with urllib.request.urlopen(self.base + "/api/tags",
-                                        timeout=3) as r:
+            with urllib.request.urlopen(
+                    self.base + "/api/tags",
+                    timeout=config.HEALTH_TIMEOUT) as r:
                 self._up = r.status == 200
         except OSError:
             self._up = False

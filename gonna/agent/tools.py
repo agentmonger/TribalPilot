@@ -11,6 +11,7 @@ import re
 
 from langchain_core.tools import tool
 
+from .. import config
 from ..store import Store
 
 
@@ -99,7 +100,7 @@ def intake_tools(store: Store, source: str,
         """Fetch a documentation/Confluence/Jira/repo URL and return
         its text content for learning."""
         from ..learn.fetch import fetch_text
-        return fetch_text(url)[:12000]
+        return fetch_text(url)[:config.CTX_DOC]
 
     @tool
     def delete_fact(fact_id: str | int) -> str:
@@ -205,7 +206,7 @@ def answer_tools(store: Store) -> list:
         for a in store.apps():
             for r in store.facts(a, category.strip().lower()):
                 out.append(f"{a} #{r['id']}: {_render(r['data'])}")
-        return ("\n".join(out)[:8000] if out
+        return ("\n".join(out)[:config.CTX_SEARCH] if out
                 else f"no '{category}' facts on any app")
 
     return [list_apps, get_facts, search_facts, get_commands,
@@ -237,4 +238,4 @@ def _dump(rows: list[dict]) -> str:
         return "nothing recorded"
     lines = [f"#{r['id']} [{r['category']}] {_render(r['data'])}"
              for r in rows]
-    return "\n".join(lines)[:8000]
+    return "\n".join(lines)[:config.CTX_SEARCH]

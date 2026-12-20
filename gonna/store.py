@@ -18,11 +18,19 @@ import sqlite3
 import time
 from pathlib import Path
 
+from . import config
+
+
+_LINKS_CACHE: dict = {}            # single-entry cache — see links()
 
 class Store:
     def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self._path = str(path)
+        self.db = sqlite3.connect(str(path), check_same_thread=False,
+                                  timeout=30)   # busy-wait writers
+        self.db.execute("PRAGMA journal_mode=WAL")  # readers never
+                                                    # block writers
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS apps(
@@ -71,9 +79,12 @@ class Store:
                 "ALTER TABLE users ADD COLUMN confirm_token TEXT")
             self.db.commit()
         # categories are matched case-sensitively in queries — older
-        # rows may carry "Commands" vs "commands"; fold them together
+        # rows may carry "Commands" vs "commands"; fold them together.
+        # The WHERE keeps clean DBs from taking a write txn per open —
+        # only genuinely mixed-case rows are rewritten
         self.db.execute(
-            "UPDATE facts SET category = lower(category)")
+            "UPDATE facts SET category = lower(category)"
+            " WHERE category <> lower(category)")
         self.db.commit()
 
     # ---- apps ----
@@ -126,6 +137,21 @@ class Store:
             " ORDER BY category", (app,)).fetchall()
         return [r["category"] for r in rows]
 
+    def knowledge(self, app: str | None = None) -> dict:
+        """{app: {category: [data]}} in one grouped query — the
+        Knowledge tab / endpoint instead of per-category roundtrips."""
+        sql = "SELECT app, category, data_json FROM facts"
+        args: list = []
+        if app:
+            sql += " WHERE app=?"
+            args.append(app)
+        sql += " ORDER BY app, category, id"
+        out: dict = {}
+        for r in self.db.execute(sql, args):
+            out.setdefault(r["app"], {}).setdefault(
+                r["category"], []).append(json.loads(r["data_json"]))
+        return out
+
     def search(self, app: str, query: str) -> list[dict]:
         """Naive substring search — the agent does the reasoning."""
         like = f"%{query.lower()}%"
@@ -139,19 +165,29 @@ class Store:
     def links(self) -> dict[str, list[str]]:
         """Recorded relationships: app A's facts naming app B.
         A mention is the only honest edge we can draw — the expert
-        said the name, we didn't infer it."""
+        said the name, we didn't infer it.
+        O(apps²) regex work — cached per process, invalidated by any
+        change to fact/app counts."""
+        ver = self.db.execute(
+            "SELECT COUNT(*), COALESCE(MAX(id),0) FROM facts"
+        ).fetchone()
         apps = self.apps()
+        key = (self._path, ver[0], ver[1], len(apps))
+        if _LINKS_CACHE.get("key") == key:
+            return _LINKS_CACHE["links"]
         out = {a: [] for a in apps}
+        blobs = {a: " ".join(
+            r[0] for r in self.db.execute(
+                "SELECT data_json FROM facts WHERE app=?",
+                (a,)).fetchall()).lower() for a in apps}
+        pats = {b: re.compile(rf"(?<![a-z0-9]){re.escape(b)}"
+                              rf"(?![a-z0-9])") for b in apps}
         for a in apps:
-            blob = " ".join(
-                r[0] for r in self.db.execute(
-                    "SELECT data_json FROM facts WHERE app=?",
-                    (a,)).fetchall()).lower()
             for b in apps:
-                if b != a and re.search(
-                        rf"(?<![a-z0-9]){re.escape(b)}"
-                        rf"(?![a-z0-9])", blob):
+                if b != a and pats[b].search(blobs[a]):
                     out[a].append(b)
+        _LINKS_CACHE.clear()
+        _LINKS_CACHE.update(key=key, links=out)
         return out
 
     # tokens written in facts that look like identifiers — hosts,
@@ -204,15 +240,19 @@ class Store:
     def create_user(self, username: str, password: str,
                     confirm_token: str | None = None) -> bool:
         """confirm_token set → account starts unconfirmed until the
-        emailed link is hit. None → confirmed immediately (demo)."""
+        emailed link is hit. None → confirmed immediately
+        (tests / seeded accounts)."""
         salt = os.urandom(16).hex()
+        iters = config.PBKDF2_ITERS
         h = hashlib.pbkdf2_hmac("sha256", password.encode(),
-                                salt.encode(), 60000).hex()
+                                salt.encode(), iters).hex()
+        # iters lives in the hash so the work factor stays tunable —
+        # old 2-part hashes are read back as the original 60k
         try:
             self.db.execute(
                 "INSERT INTO users(username, pass_hash, confirmed,"
                 " confirm_token, created_at) VALUES(?,?,?,?,?)",
-                (username.lower(), f"{salt}${h}",
+                (username.lower(), f"{iters}${salt}${h}",
                  0 if confirm_token else 1, confirm_token, _now()))
             self.db.commit()
             return True
@@ -226,10 +266,20 @@ class Store:
             (username.lower(),)).fetchone()
         if not r:
             return "bad"
-        salt, h = r["pass_hash"].split("$")
+        parts = r["pass_hash"].split("$")
+        try:                                      # a malformed row is
+            if len(parts) == 3:                   # a bad login, not a
+                iters, salt, h = (int(parts[0]),  # 500
+                                  parts[1], parts[2])
+            elif len(parts) == 2:                 # legacy salt$hash
+                iters, (salt, h) = 60000, parts
+            else:
+                return "bad"
+        except ValueError:
+            return "bad"
         ok = hmac.compare_digest(hashlib.pbkdf2_hmac(
             "sha256", password.encode(), salt.encode(),
-            60000).hex(), h)
+            iters).hex(), h)
         if not ok:
             return "bad"
         return "ok" if r["confirmed"] else "unconfirmed"

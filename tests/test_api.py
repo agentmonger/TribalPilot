@@ -1,6 +1,17 @@
 from fastapi.testclient import TestClient
 
 
+def _login(c, db_path, user="expert@corp.com", pw="pw1234"):
+    """Seed a confirmed account straight into the store, then log in
+    through the real endpoint."""
+    from gonna.store import Store
+    Store(db_path).create_user(user, pw)
+    tok = c.post("/api/auth/login",
+                 json={"username": user, "password": pw}
+                 ).json()["token"]
+    return {"X-Gonna-Token": tok}
+
+
 def test_endpoints(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod
@@ -8,10 +19,9 @@ def test_endpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    # Teach needs a login; demo user is one click
+    # Teach needs a login
     assert c.post("/api/feed", data={"notes": "x"}).status_code == 401
-    tok = c.post("/api/auth/demo").json()["token"]
-    H = {"X-Gonna-Token": tok}
+    H = _login(c, tmp_path / "api.db")
 
     r = c.post("/api/feed", data={"notes": "app1 is a thing"},
                headers=H)
@@ -67,8 +77,7 @@ def test_create_app_endpoint(tmp_path, monkeypatch):
     c = TestClient(app_mod.app)
 
     assert c.post("/api/apps", json={"name": "app9"}).status_code == 401
-    tok = c.post("/api/auth/demo").json()["token"]
-    H = {"X-Gonna-Token": tok}
+    H = _login(c, tmp_path / "api.db")
     r = c.post("/api/apps", json={"name": "App 9"}, headers=H)
     assert r.json() == {"ok": True, "app": "app9"}   # normalized
     r = c.post("/api/apps", json={"name": "app9"}, headers=H)
@@ -81,9 +90,8 @@ def test_feed_rejects_empty(tmp_path, monkeypatch):
     from gonna.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
-    tok = c.post("/api/auth/demo").json()["token"]
-    r = c.post("/api/feed", data={},
-               headers={"X-Gonna-Token": tok})
+    H = _login(c, tmp_path / "api.db")
+    r = c.post("/api/feed", data={}, headers=H)
     assert r.json()["error"]
 
 
@@ -92,12 +100,33 @@ def test_feed_stream_empty(tmp_path, monkeypatch):
     from gonna.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
-    tok = c.post("/api/auth/demo").json()["token"]
-    r = c.post("/api/feed/stream", data={},
-               headers={"X-Gonna-Token": tok})
+    H = _login(c, tmp_path / "api.db")
+    r = c.post("/api/feed/stream", data={}, headers=H)
     assert r.status_code == 200
     assert "nothing to learn" in r.text
     assert r.headers["cache-control"] == "no-cache"
+
+
+def test_session_lru_never_self_evicts(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    saved_sessions = app_mod._SESSIONS
+    app_mod._SESSIONS = __import__("collections").OrderedDict()
+    try:
+        for i in range(app_mod.MAX_SESSIONS):
+            app_mod._remember(f"s{i}", "q", "a")
+        # s0 is the LRU — remembering into it must not wipe its
+        # history (it moves to the back before eviction runs)
+        app_mod._remember("s0", "q2", "a2")
+        assert len(app_mod._SESSIONS["s0"]) == 4
+        # a brand-new session evicts s1 — now the true LRU
+        app_mod._remember("new", "q", "a")
+        assert len(app_mod._SESSIONS) == app_mod.MAX_SESSIONS
+        assert "s0" in app_mod._SESSIONS
+        assert "s1" not in app_mod._SESSIONS
+    finally:
+        app_mod._SESSIONS = saved_sessions
 
 
 def test_config_endpoint(tmp_path, monkeypatch):
@@ -137,8 +166,7 @@ def test_delete_app_endpoint(tmp_path, monkeypatch):
     c = TestClient(app_mod.app)
 
     assert c.delete("/api/apps/app1").status_code == 401
-    tok = c.post("/api/auth/demo").json()["token"]
-    H = {"X-Gonna-Token": tok}
+    H = _login(c, tmp_path / "api.db")
 
     c.post("/api/feed", data={"notes": "app1 is a thing"},
            headers=H)

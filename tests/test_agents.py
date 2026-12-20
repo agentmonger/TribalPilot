@@ -38,6 +38,23 @@ def test_intake_offline_floor(store):
     assert store.facts("unattributed", "notes")
 
 
+def test_intake_stream_offline_stages(store):
+    # offline + review buffer: stage the note, never write straight
+    # into the registry — teach mode requires expert review
+    buf = []
+    evs = list(intake.feed_stream("app1 runs on t-01", store, None,
+                                  staged=buf))
+    assert any("staged" in e.get("text", "") for e in evs)
+    assert len(buf) == 1 and buf[0]["category"] == "notes"
+    assert store.facts("unattributed") == []
+
+
+def test_intake_stream_offline_direct(store):
+    evs = list(intake.feed_stream("app1 runs on t-01", store, None))
+    assert evs[-1]["saved"]
+    assert store.facts("unattributed", "notes")
+
+
 def test_answer_reads_facts(store):
     store.save_fact("app1", "description",
                     {"text": "order service"}, "expert")

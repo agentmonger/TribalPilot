@@ -22,8 +22,10 @@ from fastapi.responses import (FileResponse, HTMLResponse,
                                StreamingResponse)
 from pydantic import BaseModel
 
-from ..config import (AGENT_MAX_SECS, DB_FILE, INTAKE_MAX_SECS,
-                      STATIC, UPLOADS_DIR)
+from ..config import (AGENT_MAX_SECS, DB_FILE, DOC_CHARS,
+                      HISTORY_CHARS, HISTORY_TURNS, INTAKE_MAX_SECS,
+                      MAX_SESSIONS, MAX_TOKENS, MAX_UPLOAD_MB, STATIC,
+                      UPLOADS_DIR)
 from ..store import Store
 
 app = FastAPI(title="gonna")
@@ -42,12 +44,20 @@ def _llm():
 
 
 # per-session chat memory — user turns + final agent answers only
-# (tool chatter is dropped to keep context small); last 20 turns
-_SESSIONS: dict[str, list] = {}
-_MAX_SESSIONS = 500        # bound memory on long-running instances
+# (tool chatter is dropped to keep context small); last HISTORY_TURNS.
+# OrderedDict = LRU: an active conversation moves to the back on every
+# touch, so eviction drops the least-recently-used, never a live one.
+from collections import OrderedDict
+_SESSIONS: "OrderedDict[str, list]" = OrderedDict()
 
 def _history(sid: str) -> list:
-    return _SESSIONS.setdefault(sid or "default", [])
+    key = sid or "default"
+    h = _SESSIONS.get(key)
+    if h is None:
+        h = _SESSIONS[key] = []
+    else:
+        _SESSIONS.move_to_end(key)
+    return h
 
 
 def _staged_ctx(new_app: str, app_hint: str) -> str:
@@ -72,15 +82,15 @@ def _sync_staged(store: Store, user: str, ctx: str, buf: list) -> None:
 
 # ---- expert auth: teaching writes the registry, so it needs a login.
 # In-memory tokens for now — restart = re-login. Ask stays open.
-_TOKENS: dict[str, str] = {}
-_MAX_TOKENS = 1000
+_TOKENS: "OrderedDict[str, str]" = OrderedDict()
 
 
 def _user(token: str | None) -> str:
     u = _TOKENS.get(token or "")
     if not u:
         raise HTTPException(401, "login required on the Teach tab")
-    return u
+    _TOKENS.move_to_end(token)     # active teachers are never the
+    return u                       # LRU eviction candidate
 
 
 class AuthRequest(BaseModel):
@@ -137,23 +147,10 @@ def login(req: AuthRequest):
     if status != "ok":
         return {"error": "wrong email or password"}
     token = secrets.token_hex(16)
-    if len(_TOKENS) >= _MAX_TOKENS:
-        _TOKENS.pop(next(iter(_TOKENS)), None)
+    if len(_TOKENS) >= MAX_TOKENS:
+        _TOKENS.popitem(last=False)         # evict least-used token
     _TOKENS[token] = name
     return {"token": token, "user": name}
-
-
-@app.post("/api/auth/demo")
-def demo():
-    """One-click demo expert — auto-created, shared identity."""
-    store = _ctx()
-    if store.check_user("demo", "demo") != "ok":
-        store.create_user("demo", "demo")     # no token → pre-confirmed
-    token = secrets.token_hex(16)
-    if len(_TOKENS) >= _MAX_TOKENS:
-        _TOKENS.pop(next(iter(_TOKENS)), None)
-    _TOKENS[token] = "demo"
-    return {"token": token, "user": "demo"}
 
 
 @app.post("/api/auth/logout")
@@ -164,11 +161,12 @@ def logout(x_gonna_token: str | None = Header(None)):
 
 def _remember(sid: str, question: str, answer: str):
     from langchain_core.messages import AIMessage, HumanMessage
-    if len(_SESSIONS) >= _MAX_SESSIONS:        # evict oldest first
-        _SESSIONS.pop(next(iter(_SESSIONS)), None)
-    h = _history(sid)
+    h = _history(sid)                # touch first — the active
+                                     # session can never evict itself
+    while len(_SESSIONS) > MAX_SESSIONS:
+        _SESSIONS.popitem(last=False)
     h += [HumanMessage(question), AIMessage(answer)]
-    _SESSIONS[sid or "default"] = h[-20:]
+    _SESSIONS[sid or "default"] = h[-HISTORY_TURNS:]
 
 
 class AskRequest(BaseModel):
@@ -179,7 +177,10 @@ class AskRequest(BaseModel):
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(STATIC / "index.html")
+    # no-cache = always revalidate (ETag still serves a cheap 304) —
+    # browsers must never run a stale UI against a rebuilt container
+    return FileResponse(STATIC / "index.html",
+                        headers={"Cache-Control": "no-cache"})
 
 
 def _sse(gen):
@@ -232,24 +233,29 @@ def ask_stream(req: AskRequest):
 
     def gen():
         final = ""
-        for ev in run(req.question, _ctx(), _llm(),
-                      history=list(_history(sid)), focus=req.app):
-            if ev["type"] == "answer":
-                final = ev.get("text", "")
-            yield ev
-        _remember(sid, req.question, final)
+        try:
+            for ev in run(req.question, _ctx(), _llm(),
+                          history=list(_history(sid)), focus=req.app):
+                if ev["type"] == "answer":
+                    final = ev.get("text", "")
+                yield ev
+        finally:
+            if final:            # remember even on client disconnect
+                _remember(sid, req.question, final)
 
     return _sse(gen())
 
 
-_MAX_UPLOAD = 25 * 1024 * 1024     # 25 MB — audio clips + docs
+_MAX_UPLOAD = MAX_UPLOAD_MB * 1024 * 1024   # audio clips + docs
 
 
 def _save_upload(up: UploadFile) -> Path | None:
-    """Stream an upload to UPLOADS_DIR under a sanitized name,
-    capped at _MAX_UPLOAD. Returns None when over the cap."""
+    """Stream an upload to UPLOADS_DIR under a unique sanitized name —
+    two users uploading 'notes.md' must not clobber each other.
+    Capped at _MAX_UPLOAD. Returns None when over the cap."""
     UPLOADS_DIR.mkdir(exist_ok=True)
-    dest = UPLOADS_DIR / Path(up.filename or "upload.bin").name
+    dest = UPLOADS_DIR / (secrets.token_hex(8) + "-" +
+                          Path(up.filename or "upload.bin").name)
     size = 0
     with dest.open("wb") as f:
         while chunk := up.file.read(1 << 20):
@@ -267,12 +273,14 @@ async def transcribe_audio(audio: UploadFile = File(...)):
     box so the user can fix mishears before sending."""
     dest = _save_upload(audio)
     if dest is None:
-        return {"error": "audio too large (25 MB cap)"}
+        return {"error": f"audio too large ({MAX_UPLOAD_MB} MB cap)"}
     try:
         from ..learn.transcribe import transcribe
         return {"text": transcribe(dest)}
     except Exception as e:                              # noqa: BLE001
         return {"error": f"couldn't transcribe audio: {e}"}
+    finally:
+        dest.unlink(missing_ok=True)   # clips aren't kept
 
 
 def _feed_parts(notes: str, link: str,
@@ -288,8 +296,14 @@ def _feed_parts(notes: str, link: str,
     if file and file.filename:
         dest = _save_upload(file)
         if dest is None:
-            return [], "file too large (25 MB cap)"
-        text = dest.read_text(errors="replace")[:20000]
+            return [], f"file too large ({MAX_UPLOAD_MB} MB cap)"
+        try:
+            # read only what we inline — not the whole upload
+            with dest.open("r", errors="replace") as f:
+                text = f.read(DOC_CHARS)
+        finally:
+            dest.unlink(missing_ok=True)   # text is inlined; the
+                                           # file itself isn't kept
         parts.append((f"[file: {file.filename}]\n{text}", "file"))
     if not parts:
         return [], "nothing to learn from"
@@ -326,7 +340,7 @@ async def feed(notes: str = Form(""),
         replies.append(r["reply"])
         saved += r.get("saved", [])
         tools += r.get("tools_used", [])
-        _remember(sid, text[:500], r["reply"])
+        _remember(sid, text[:HISTORY_CHARS], r["reply"])
     _sync_staged(store, user, ctx, buf)
     return {"reply": "\n\n".join(replies), "saved": saved,
             "tools_used": tools}
@@ -363,16 +377,19 @@ async def feed_stream(notes: str = Form(""),
             yield {"type": "step",
                    "text": f"learning from {source}…"}
             final = ""
-            for ev in run(text, store, llm, source=source,
-                          hint=hint,
-                          history=list(_history(sid)),
-                          staged=buf):
-                if ev["type"] == "answer":
-                    final = ev.get("text", "")
-                yield ev
-            _remember(sid, text[:500], final)
-            _sync_staged(store, user, ctx, buf)   # per-part: a client
-                                                # disconnect keeps facts
+            try:
+                for ev in run(text, store, llm, source=source,
+                              hint=hint,
+                              history=list(_history(sid)),
+                              staged=buf):
+                    if ev["type"] == "answer":
+                        final = ev.get("text", "")
+                    yield ev
+            finally:
+                # a client disconnect (GeneratorExit) still records
+                # the turn + persists staged facts
+                _remember(sid, text[:HISTORY_CHARS], final)
+                _sync_staged(store, user, ctx, buf)
 
     return _sse(gen())
 
@@ -449,7 +466,5 @@ def delete_app(name: str, x_gonna_token: str | None = Header(None)):
 
 @app.get("/api/knowledge")
 def knowledge(app: str = ""):
-    store = _ctx()
-    names = [app] if app else store.apps()
-    return {a: {c: [r["data"] for r in store.facts(a, c)]
-                for c in store.categories(a)} for a in names}
+    # one grouped query — not apps×categories roundtrips
+    return _ctx().knowledge(app or None)

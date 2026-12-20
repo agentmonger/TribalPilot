@@ -28,7 +28,7 @@ def feed(text: str, store: Store, llm, source: str = "expert",
             staged.append({"sid": next_staged_id(staged),
                            "app": "unattributed",
                            "category": "notes",
-                           "data": {"text": text[:4000]},
+                           "data": {"text": text[:config.SNIP_CHARS]},
                            "source": source})
             return {"reply": "agent offline — staged the raw note; "
                              "Apply will store it",
@@ -36,14 +36,14 @@ def feed(text: str, store: Store, llm, source: str = "expert",
                     "staged": sum(1 for s in staged
                                   if not s.get("deleted"))}
         fid = store.save_fact("unattributed", "notes",
-                              {"text": text[:4000]}, source)
+                              {"text": text[:config.SNIP_CHARS]}, source)
         return {"reply": "agent offline — stored raw note "
                          f"#{fid}; teach again when Ollama is up",
                 "saved": [{"id": fid, "category": "notes"}]}
     tools = intake_tools(store, source, staged=staged)
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
     user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
-            + f"\n\n{text[:12000]}")
+            + f"\n\n{text[:config.CTX_DOC]}")
     before = {r["id"] for a in store.apps()
               for r in store.facts(a)}
     out = graph.run(user, system, llm, tools, history=history,
@@ -63,18 +63,32 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
                 staged: list | None = None):
     """feed() as an event generator — live steps + final answer."""
     if llm is None or not llm.up():
-        fid = store.save_fact("unattributed", "notes",
-                              {"text": text[:4000]}, source)
-        yield {"type": "answer",
-               "text": "agent offline — stored raw note "
-                       f"#{fid}; teach again when Ollama is up",
-               "tools_used": [],
-               "saved": [{"id": fid, "category": "notes"}]}
+        if staged is not None:
+            staged.append({"sid": next_staged_id(staged),
+                           "app": "unattributed",
+                           "category": "notes",
+                           "data": {"text": text[:config.SNIP_CHARS]},
+                           "source": source})
+            yield {"type": "answer",
+                   "text": "agent offline — staged the raw note; "
+                           "Apply will store it",
+                   "tools_used": [], "saved": [],
+                   "staged": sum(1 for s in staged
+                                 if not s.get("deleted"))}
+        else:
+            fid = store.save_fact(
+                "unattributed", "notes",
+                {"text": text[:config.SNIP_CHARS]}, source)
+            yield {"type": "answer",
+                   "text": "agent offline — stored raw note "
+                           f"#{fid}; teach again when Ollama is up",
+                   "tools_used": [],
+                   "saved": [{"id": fid, "category": "notes"}]}
         return
     tools = intake_tools(store, source, staged=staged)
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
     user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
-            + f"\n\n{text[:12000]}")
+            + f"\n\n{text[:config.CTX_DOC]}")
     # snapshot before the agent runs so `saved` reports only new ids
     before = ({r["id"] for a in store.apps() for r in store.facts(a)}
               if staged is None else set())

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 
+from .. import config
 from ..store import Store
 from . import graph
 from .prompts import ANSWER
@@ -75,7 +76,7 @@ def ask(question: str, store: Store, llm,
         apps = store.apps()
         facts = {a: store.facts(a) for a in apps}
         return {"answer": "agent offline — raw records:\n```\n"
-                          + json.dumps(facts, indent=2)[:3000]
+                          + json.dumps(facts, indent=2)[:config.CTX_FACTS]
                           + "\n```",
                 "tools_used": [], "offline": True}
     tools, system = _system(store, focus)
@@ -100,7 +101,8 @@ def ask_stream(question: str, store: Store, llm,
         facts = {a: store.facts(a) for a in apps}
         yield {"type": "answer",
                "text": "agent offline — raw records:\n```\n"
-                       + json.dumps(facts, indent=2)[:3000] + "\n```",
+                       + json.dumps(facts, indent=2)[:config.CTX_FACTS]
+                       + "\n```",
                "tools_used": [], "offline": True}
         return
     tools, system = _system(store, focus)

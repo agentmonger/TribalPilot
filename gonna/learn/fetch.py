@@ -14,6 +14,8 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
+from .. import config
+
 
 def kind_of(url: str) -> str:
     u = url.lower()
@@ -34,8 +36,10 @@ def fetch_text(url: str) -> str:
         return _fetch_repo(url)
     req = urllib.request.Request(
         url, headers={"User-Agent": "gonna/0.1"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        raw = r.read(2_000_000).decode("utf-8", errors="replace")
+    with urllib.request.urlopen(req,
+                                timeout=config.FETCH_TIMEOUT) as r:
+        raw = r.read(config.FETCH_BYTES).decode("utf-8",
+                                              errors="replace")
     if re.search(r"\.(md|txt|log|sh|ya?ml|json)(\?|$)", url):
         return raw
     return _strip_html(raw)
@@ -53,15 +57,17 @@ def _fetch_repo(url: str) -> str:
         try:
             subprocess.run(
                 ["git", "clone", "--depth", "1", url, td],
-                capture_output=True, timeout=60, check=True)
+                capture_output=True, timeout=config.CLONE_TIMEOUT,
+                check=True)
         except (subprocess.CalledProcessError, FileNotFoundError,
                 subprocess.TimeoutExpired) as e:
             return f"clone failed: {e}"
         out = []
         for pat in ("README*", "*.md", "docs/**/*.md",
                     "scripts/**/*", "*.sh"):
-            for f in sorted(Path(td).rglob(pat))[:8]:
-                if f.is_file() and f.stat().st_size < 200_000:
+            for f in sorted(Path(td).rglob(pat))[:config.REPO_FILES]:
+                if (f.is_file()
+                        and f.stat().st_size < config.REPO_FILE_BYTES):
                     out.append(
                         f"# file: {f.relative_to(td)}\n"
                         + f.read_text(errors="replace"))
