@@ -76,6 +76,19 @@
   .anode.dying { pointer-events:none; animation:crush .55s ease-in forwards; }
   @keyframes crush { 35% { transform:scale(1.1) rotate(-4deg); }
     100% { transform:scale(0) rotate(30deg); opacity:0; } }
+  /* modal — replaces native confirm/prompt */
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.6);
+             display:flex; align-items:flex-start; justify-content:center;
+             padding-top:14vh; z-index:98; }
+  .modal { background:#131c2e; border:1px solid #2c3a55; border-radius:12px;
+           padding:18px; width:min(400px,92vw);
+           box-shadow:0 8px 32px rgba(0,0,0,.6); }
+  .modal h4 { margin:0 0 8px; font-size:14px; }
+  .modal .mtext { font-size:13px; color:var(--muted); white-space:pre-wrap;
+                  margin-bottom:12px; line-height:1.45; }
+  .modal input { margin-bottom:12px; }
+  .modal .mbtns { display:flex; gap:8px; justify-content:flex-end; }
+  .modal .danger { background:#a33; color:#fff; }
   .tdots i { width:6px; height:6px; border-radius:50%; background:var(--accent);
              animation:pulse 1.2s ease-in-out infinite; }
   .tdots i:nth-child(2) { animation-delay:.2s; }
@@ -140,7 +153,7 @@
   <div class="panel" id="loginbox">
     <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in as the expert.</div>
     <div class="chatbar" style="margin-bottom:8px">
-      <input id="lu" placeholder="username" autocomplete="username">
+      <input id="lu" placeholder="email" autocomplete="username">
       <input id="lp" type="password" placeholder="password" autocomplete="current-password">
     </div>
     <div class="chatbar">
@@ -230,6 +243,32 @@ async function loadAppNodes(){
          <div class="adot">+</div><div class="aname">new app</div></div>`;
   });
 }
+// one styled modal for every confirm — native confirm/prompt can't
+// be themed and block the tab
+function modal(title, body, onConfirm, opts={}){
+  const ov = document.createElement('div');
+  ov.className = 'overlay';
+  ov.innerHTML = `<div class="modal"><h4>${esc(title)}</h4>`
+    + (body ? `<div class="mtext">${esc(body)}</div>` : '')
+    + (opts.input ? `<input id="m-in" placeholder="${esc(opts.input)}">` : '')
+    + `<div class="mbtns"><button class="clear" id="m-no">cancel</button>`
+    + `<button class="primary ${opts.danger?'danger':''}" id="m-yes">`
+    + `${esc(opts.confirmLabel||'ok')}</button></div></div>`;
+  document.body.appendChild(ov);
+  const close = ()=>ov.remove();
+  ov.addEventListener('click', e=>{ if(e.target===ov) close(); });
+  ov.querySelector('#m-no').onclick = close;
+  ov.querySelector('#m-yes').onclick = ()=>{
+    const v = opts.input ? ov.querySelector('#m-in').value.trim() : null;
+    if(opts.input && v !== opts.inputMatch){
+      ov.querySelector('#m-in').style.borderColor = '#a33';
+      return;                                    // wrong name → stays open
+    }
+    close(); onConfirm(v);
+  };
+  const inp = ov.querySelector('#m-in');
+  if(inp) inp.focus();
+}
 async function deleteApp(a){
   // show what it is before asking — a stray click can't wipe it,
   // and nobody deletes blind
@@ -239,12 +278,15 @@ async function deleteApp(a){
   const n = Object.values(cats).reduce((s,v)=>s+v.length,0);
   const desc = ((cats.description||[])
     .map(d=>d.text||JSON.stringify(d))[0]||'').slice(0,140);
-  const warn = `delete "${a}"?`
-    + (desc ? `\n\n${desc}` : '')
-    + `\n\n${n} recorded fact${n===1?'':'s'} will be permanently deleted.`
-    + `\ntype the app name to confirm:`;
   if(!authToken){ toast('sign in on the Teach tab first', false); return; }
-  if(prompt(warn) !== a) return;
+  modal(`delete "${a}"?`,
+    (desc ? desc+'\n\n' : '')
+    + `${n} recorded fact${n===1?'':'s'} will be permanently deleted.`,
+    ()=>doDelete(a),
+    {input:`type "${a}" to confirm`, inputMatch:a,
+     confirmLabel:'delete', danger:true});
+}
+async function doDelete(a){
   const r = await fetch('/api/apps/'+encodeURIComponent(a),
     {method:'DELETE', headers:authHeaders()}).then(r=>r.json())
     .catch(e=>({error:String(e)}));
@@ -274,11 +316,12 @@ function toast(msg, ok){
 }
 function pickApp(a){
   if(a===focusApp) return;                    // already selected — keep session
-  if(!confirm(`switch to ${a}?`)) return;
-  focusApp = a; newAppMode = false;
-  sessionStorage.setItem('gonna_app', a);
-  chat = []; teachLog = []; renderChat(); renderTeach();   // new app = new context
-  loadAppNodes(); refreshStageBar();
+  modal(`switch to ${a}?`, '', ()=>{
+    focusApp = a; newAppMode = false;
+    sessionStorage.setItem('gonna_app', a);
+    chat = []; teachLog = []; renderChat(); renderTeach();
+    loadAppNodes(); refreshStageBar();
+  });
 }
 function newApp(){
   if(newAppMode) return;
@@ -434,6 +477,11 @@ async function doAuth(kind){
     .then(r=>r.json()).catch(e=>({error:String(e)}));
   $('lp').value = '';
   if(r.error){ $('lmsg').textContent = r.error; return; }
+  if(!r.token){                                   // signup → confirm flow
+    $('lmsg').innerHTML = esc(r.message||'check your email')
+      + (r.dev_confirm ? ` — <a href="${esc(r.dev_confirm)}">confirm now</a>` : '');
+    return;
+  }
   authToken = r.token; me = r.user;
   sessionStorage.setItem('gonna_token', authToken);
   sessionStorage.setItem('gonna_user', me);

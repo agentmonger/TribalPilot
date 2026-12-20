@@ -13,26 +13,26 @@ tool call so the graph keeps looping.
 from __future__ import annotations
 
 import json
-import os
 import time
 import urllib.request
 
 from langchain_ollama import ChatOllama
 
+from .. import config
+
 
 class AgentLLM:
     def __init__(self, base: str | None = None,
                  model: str | None = None):
-        self.base = (base or os.getenv(
-            "GONNA_OLLAMA", "http://localhost:11434")).rstrip("/")
-        self.model = model or os.getenv("GONNA_MODEL", "llama3.1:8b")
+        self.base = (base or config.OLLAMA_URL).rstrip("/")
+        self.model = model or config.MODEL
         self.llm = ChatOllama(model=self.model, base_url=self.base,
                               temperature=0.1)
         self._up_at = 0.0
         self._up = False
 
     def up(self) -> bool:
-        if os.getenv("GONNA_AGENT", "").lower() == "off":
+        if config.AGENT_OFF:
             return False
         if time.time() - self._up_at < 30:
             return self._up

@@ -1,15 +1,28 @@
 # gonna — agentic ops assistant (Llama + LangGraph).
 # Agents reach the host's Ollama via host.docker.internal.
 # GONNA_AGENT=off runs without any LLM (fallback mode).
+#
+# All org config lives in .env (see .env.example) — compose expands
+# ${GONNA_*} below from it automatically.
 services:
   gonna:
     build: .
     ports:
-      - "8200:8200"
+      - "${GONNA_PORT:-8200}:8200"
     environment:
-      GONNA_DB: /data/gonna.db
-      GONNA_OLLAMA: http://host.docker.internal:11434
-      GONNA_MODEL: llama3.1:8b
+      GONNA_DB: ${GONNA_DB:-/data/gonna.db}
+      GONNA_UPLOADS: ${GONNA_UPLOADS:-/data/uploads}
+      GONNA_OLLAMA: ${GONNA_OLLAMA:-http://host.docker.internal:11434}
+      GONNA_MODEL: ${GONNA_MODEL:-llama3.1:8b}
+      GONNA_WHISPER: ${GONNA_WHISPER:-base}
+      GONNA_AGENT: ${GONNA_AGENT:-}
+      GONNA_BASE_URL: ${GONNA_BASE_URL:-http://localhost:8200}
+      GONNA_SMTP_HOST: ${GONNA_SMTP_HOST:-}
+      GONNA_SMTP_PORT: ${GONNA_SMTP_PORT:-587}
+      GONNA_SMTP_USER: ${GONNA_SMTP_USER:-}
+      GONNA_SMTP_PASS: ${GONNA_SMTP_PASS:-}
+      GONNA_SMTP_FROM: ${GONNA_SMTP_FROM:-}
+      GONNA_SMTP_TLS: ${GONNA_SMTP_TLS:-1}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

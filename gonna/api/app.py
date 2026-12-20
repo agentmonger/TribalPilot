@@ -13,12 +13,14 @@ GET  /                            → static chat UI
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import shutil
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse,
+                               StreamingResponse)
 from pydantic import BaseModel
 
 from ..config import DB_FILE, STATIC, UPLOADS_DIR
@@ -84,23 +86,54 @@ class AuthRequest(BaseModel):
     password: str = ""
 
 
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 @app.post("/api/auth/signup")
 def signup(req: AuthRequest):
+    """Signup is by email — the address is the identity and must be
+    confirmed via the emailed link before login works."""
     name = req.username.strip().lower()
-    if len(name) < 2 or len(req.password) < 4:
-        return {"error": "need a username and a 4+ char password"}
-    if not _ctx().create_user(name, req.password):
-        return {"error": "username taken"}
-    token = secrets.token_hex(16)
-    _TOKENS[token] = name
-    return {"token": token, "user": name}
+    if not _EMAIL.match(name):
+        return {"error": "sign up with your email address"}
+    if len(req.password) < 4:
+        return {"error": "need a 4+ char password"}
+    token = secrets.token_urlsafe(24)
+    if not _ctx().create_user(name, req.password, confirm_token=token):
+        return {"error": "that email is already registered"}
+    from ..mail import send_confirmation
+    try:
+        dev_link = send_confirmation(name, token)
+    except Exception as e:                              # noqa: BLE001
+        return {"error": f"couldn't send confirmation mail: {e}"}
+    if dev_link is not None:
+        return {"ok": True, "dev_confirm": dev_link,
+                "message": "no SMTP configured — confirm via this link"}
+    return {"ok": True,
+            "message": "confirmation sent — check your email to log in"}
+
+
+@app.get("/api/auth/confirm", response_class=HTMLResponse)
+def confirm(token: str = ""):
+    user = _ctx().confirm_user(token)
+    if not user:
+        return HTMLResponse(
+            "<p>invalid or already-used confirmation link</p>",
+            status_code=404)
+    return HTMLResponse(
+        f"<p><b>{user}</b> confirmed — you can log in on the Teach "
+        f"tab now.</p><p><a href='/'>back to gonna</a></p>")
 
 
 @app.post("/api/auth/login")
 def login(req: AuthRequest):
     name = req.username.strip().lower()
-    if not _ctx().check_user(name, req.password):
-        return {"error": "wrong username or password"}
+    status = _ctx().check_user(name, req.password)
+    if status == "unconfirmed":
+        return {"error": "confirm your email first — the link was "
+                         "sent when you signed up"}
+    if status != "ok":
+        return {"error": "wrong email or password"}
     token = secrets.token_hex(16)
     _TOKENS[token] = name
     return {"token": token, "user": name}
@@ -110,8 +143,8 @@ def login(req: AuthRequest):
 def demo():
     """One-click demo expert — auto-created, shared identity."""
     store = _ctx()
-    if not store.check_user("demo", "demo"):
-        store.create_user("demo", "demo")
+    if store.check_user("demo", "demo") != "ok":
+        store.create_user("demo", "demo")     # no token → pre-confirmed
     token = secrets.token_hex(16)
     _TOKENS[token] = "demo"
     return {"token": token, "user": "demo"}

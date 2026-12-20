@@ -7,8 +7,9 @@ for a short clip.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
+
+from .. import config
 
 _MODEL = None
 
@@ -25,7 +26,7 @@ def _model():
             return _orig_open(*a, **kw)
         av.open = _open_compat
         from faster_whisper import WhisperModel
-        _MODEL = WhisperModel(os.getenv("GONNA_WHISPER", "base"),
+        _MODEL = WhisperModel(config.WHISPER,
                               device="cpu", compute_type="int8")
     return _MODEL
 

@@ -40,6 +40,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS users(
                 username    TEXT PRIMARY KEY,
                 pass_hash   TEXT NOT NULL,
+                confirmed   INTEGER NOT NULL DEFAULT 1,
+                confirm_token TEXT,
                 created_at  TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS staged(
                 sid         TEXT NOT NULL,
@@ -52,6 +54,21 @@ class Store:
                 created_at  TEXT NOT NULL,
                 PRIMARY KEY(username, ctx, sid));
         """)
+        self._migrate()
+
+    def _migrate(self):
+        """Add columns older databases are missing."""
+        cols = {r[1] for r in self.db.execute(
+            "PRAGMA table_info(users)")}
+        if "confirmed" not in cols:
+            # existing users predate confirmation — keep them able
+            # to log in
+            self.db.execute(
+                "ALTER TABLE users ADD COLUMN confirmed"
+                " INTEGER NOT NULL DEFAULT 1")
+            self.db.execute(
+                "ALTER TABLE users ADD COLUMN confirm_token TEXT")
+            self.db.commit()
 
     # ---- apps ----
     def add_app(self, name: str, meta: dict | None = None) -> None:
@@ -131,30 +148,53 @@ class Store:
         return out
 
     # ---- users ----
-    def create_user(self, username: str, password: str) -> bool:
+    def create_user(self, username: str, password: str,
+                    confirm_token: str | None = None) -> bool:
+        """confirm_token set → account starts unconfirmed until the
+        emailed link is hit. None → confirmed immediately (demo)."""
         salt = os.urandom(16).hex()
         h = hashlib.pbkdf2_hmac("sha256", password.encode(),
                                 salt.encode(), 60000).hex()
         try:
             self.db.execute(
-                "INSERT INTO users(username, pass_hash, created_at)"
-                " VALUES(?,?,?)",
-                (username.lower(), f"{salt}${h}", _now()))
+                "INSERT INTO users(username, pass_hash, confirmed,"
+                " confirm_token, created_at) VALUES(?,?,?,?,?)",
+                (username.lower(), f"{salt}${h}",
+                 0 if confirm_token else 1, confirm_token, _now()))
             self.db.commit()
             return True
         except sqlite3.IntegrityError:
             return False
 
-    def check_user(self, username: str, password: str) -> bool:
+    def check_user(self, username: str, password: str) -> str:
+        """Returns "ok" | "unconfirmed" | "bad"."""
         r = self.db.execute(
-            "SELECT pass_hash FROM users WHERE username=?",
+            "SELECT pass_hash, confirmed FROM users WHERE username=?",
             (username.lower(),)).fetchone()
         if not r:
-            return False
+            return "bad"
         salt, h = r["pass_hash"].split("$")
-        return hashlib.pbkdf2_hmac(
+        ok = hashlib.pbkdf2_hmac(
             "sha256", password.encode(), salt.encode(),
             60000).hex() == h
+        if not ok:
+            return "bad"
+        return "ok" if r["confirmed"] else "unconfirmed"
+
+    def confirm_user(self, token: str) -> str | None:
+        """Email-link hit → mark confirmed. Returns the username."""
+        if not token:
+            return None
+        r = self.db.execute(
+            "SELECT username FROM users WHERE confirm_token=?",
+            (token,)).fetchone()
+        if not r:
+            return None
+        self.db.execute(
+            "UPDATE users SET confirmed=1, confirm_token=NULL"
+            " WHERE username=?", (r["username"],))
+        self.db.commit()
+        return r["username"]
 
     # ---- staged facts (expert's pending review buffer, survives
     # restarts; keyed by user + app-context, not session) ----

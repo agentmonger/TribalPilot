@@ -4,11 +4,11 @@ A two-agent system that learns one app from an expert and answers
 questions about it — Llama (Ollama) + LangGraph do all the thinking;
 code is only persistence, tools, HTTP, and UI.
 
-- **Intake agent** — the expert teaches via chat, voice, files, or
-  doc/Confluence/Jira/repo links. The agent saves JSON facts
-  (`facts` table, free-form categories) and asks follow-up questions.
+- **Intake agent** — a signed-in expert teaches via chat, voice,
+  files, or doc links. Facts are *staged* in SQLite until the expert
+  reviews and hits Apply, so nothing unvetted reaches the registry.
 - **Answer agent** — any user question is answered from recorded
-  knowledge via read-only tools.
+  knowledge via read-only tools (Ask is open; Teach requires login).
 
 ## Run
 
@@ -19,6 +19,22 @@ docker compose up -d --build   # http://localhost:8200
 Requires Ollama on the host with `llama3.1:8b` pulled; the container
 reaches it via `host.docker.internal`. `GONNA_AGENT=off` disables
 all agent calls (fallback mode — feeds are stored raw).
+
+## Configure
+
+Every runtime knob is a `GONNA_*` env var. Copy `.env.example` to
+`.env`, edit it, and `docker compose up -d` — compose expands it
+automatically:
+
+- **LLM** — `GONNA_OLLAMA`, `GONNA_MODEL`, `GONNA_WHISPER`
+- **Storage** — `GONNA_DB`, `GONNA_UPLOADS`, `GONNA_PORT`
+- **Email** — `GONNA_BASE_URL` (baked into confirm links) +
+  `GONNA_SMTP_*` (host/port/user/pass/from/TLS; 587 STARTTLS and
+  465 SSL both supported)
+
+Teach access is email signup + password. With SMTP configured the
+signup emails a confirmation link; without it the UI shows the link
+directly (dev mode). Logins are blocked until confirmed.
 
 ## Dev
 

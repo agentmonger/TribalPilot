@@ -29,6 +29,37 @@ def test_endpoints(tmp_path, monkeypatch):
     assert "unattributed" in k and "notes" in k["unattributed"]
 
 
+def test_signup_confirm_login(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    monkeypatch.delenv("GONNA_SMTP_HOST", raising=False)
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    # signup is by email; without SMTP the API returns the dev link
+    r = c.post("/api/auth/signup",
+               json={"username": "expert@corp.com", "password": "pw1234"})
+    j = r.json()
+    assert j["ok"] and j["dev_confirm"] and "token" not in j
+
+    # unconfirmed login is blocked
+    r = c.post("/api/auth/login",
+               json={"username": "expert@corp.com", "password": "pw1234"})
+    assert "confirm" in r.json()["error"]
+
+    # hit the emailed link → confirmed → login works
+    tok_param = j["dev_confirm"].split("token=")[1]
+    assert c.get(f"/api/auth/confirm?token={tok_param}").status_code == 200
+    r = c.post("/api/auth/login",
+               json={"username": "expert@corp.com", "password": "pw1234"})
+    assert r.json()["token"] and r.json()["user"] == "expert@corp.com"
+
+    # non-email signup rejected
+    r = c.post("/api/auth/signup",
+               json={"username": "notanemail", "password": "pw1234"})
+    assert r.json()["error"]
+
+
 def test_feed_rejects_empty(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod
