@@ -14,6 +14,7 @@ Steps:
 ffmpeg comes from imageio-ffmpeg when not on PATH.
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -46,9 +47,26 @@ def shifted(t, cuts):
     return t - sum(min(t, e) - s for s, e in cuts if s < t)
 
 
-def narrate(caps, wav_dir):
-    """One PowerShell SAPI pass → wav per caption. Returns [(ms, wav)]."""
-    wav_dir.mkdir(exist_ok=True)
+VOICE = os.environ.get("GONNA_VOICE", "en-US-AndrewNeural")
+
+
+def _edge_narrate(caps, wav_dir):
+    """Microsoft neural voices via edge-tts — far more natural than
+    SAPI. One mp3 per caption."""
+    import asyncio
+    import edge_tts
+
+    async def go():
+        for i, (_, text) in enumerate(caps):
+            await edge_tts.Communicate(text, VOICE).save(
+                str(wav_dir / f"n{i}.mp3"))
+    asyncio.run(go())
+    return [(c[0], wav_dir / f"n{i}.mp3")
+            for i, c in enumerate(caps)]
+
+
+def _sapi_narrate(caps, wav_dir):
+    """Offline fallback — one PowerShell SAPI pass → wav per caption."""
     jobs = wav_dir / "jobs.json"
     jobs.write_text(json.dumps(
         [{"i": i, "text": c[1]} for i, c in enumerate(caps)]))
@@ -69,6 +87,15 @@ def narrate(caps, wav_dir):
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
          "-File", str(ps)], check=True)
     return [(c[0], wav_dir / f"n{i}.wav") for i, c in enumerate(caps)]
+
+
+def narrate(caps, wav_dir):
+    wav_dir.mkdir(exist_ok=True)
+    try:
+        return _edge_narrate(caps, wav_dir)
+    except Exception as e:                          # noqa: BLE001
+        print(f"edge-tts failed ({e}) — falling back to SAPI")
+        return _sapi_narrate(caps, wav_dir)
 
 
 def main():
