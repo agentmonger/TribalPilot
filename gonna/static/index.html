@@ -53,6 +53,8 @@
     background:transparent; }
   input:focus, textarea:focus { outline:none; border-color:var(--accent);
           box-shadow:0 0 0 2px rgba(78,161,255,.15); }
+  input:disabled, textarea:disabled, button:disabled {
+          opacity:.45; cursor:not-allowed; }
   .q-bubble { margin:12px 0 6px auto; width:fit-content; max-width:86%;
               padding:9px 12px; background:#233050;
               border-radius:10px 10px 2px 10px; white-space:pre-wrap;
@@ -156,7 +158,7 @@
     <div class="chatbar">
       <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
       <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
-      <button class="primary" title="Enter sends · Shift+Enter for a new line" onclick="ask()">Ask</button>
+      <button class="primary" id="ask-btn" title="Enter sends · Shift+Enter for a new line" onclick="ask()">Ask</button>
       <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
     </div>
     <div class="small" id="arec-status"></div>
@@ -191,7 +193,7 @@
       <input id="tfile" type="file" class="hidden">
       <button class="clear" title="attach file" onclick="$('tfile').click()">📎</button>
       <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
-      <button class="primary" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Send</button>
+      <button class="primary" id="send-btn" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Send</button>
     </div>
     <div class="small" id="tpend"></div>
     <div id="stagebar" class="stagebar hidden">
@@ -461,14 +463,29 @@ function renderChat(){
   $('chat').scrollTop = $('chat').scrollHeight;
 }
 
+// one agent brain, one request at a time — parallel asks just queue
+// on Ollama and every question eats the time budget
+let askBusy = false;
+// per-request time limit — tracked to the server's GONNA_AGENT_SECS
+// plus margin for stream overhead / Ollama queuing
+let askTimeoutMs = (90 + 30) * 1000;
+fetch('/api/config').then(r=>r.json())
+  .then(c=>{ if(c.agent_secs) askTimeoutMs = (c.agent_secs + 30) * 1000; })
+  .catch(()=>{});
 async function ask(){
-  const question = $('q').value.trim(); if(!question) return;
+  const question = $('q').value.trim();
+  if(!question || askBusy) return;
+  askBusy = true;
+  $('q').disabled = true; $('ask-btn').disabled = true;
   $('q').value = '';
   chat.push({q: question, r: '…', steps: []}); renderChat();
   const m = chat[chat.length-1];
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), askTimeoutMs);
   try{
     const resp = await fetch('/api/ask/stream',{method:'POST',
       headers:{'Content-Type':'application/json'},
+      signal: ctrl.signal,
       body:JSON.stringify({question, session_id: sessionId,
                            app: focusApp || undefined})});
     await readSSE(resp, ev=>{
@@ -476,7 +493,15 @@ async function ask(){
       else { m.steps.push(evText(ev)); m.steps = m.steps.slice(-8); }
       renderChat();
     });
-  }catch(e){ m.r = 'connection error: '+e; renderChat(); }
+  }catch(e){
+    m.r = e.name === 'AbortError'
+      ? 'timed out — the agent hit its time limit (GONNA_AGENT_SECS); try a narrower question'
+      : 'connection error: '+e;
+    renderChat();
+  }
+  clearTimeout(timer);
+  askBusy = false;
+  $('q').disabled = false; $('ask-btn').disabled = false; $('q').focus();
   renderChat();
 }
 function clearChat(){ chat=[]; renderChat(); }
@@ -598,8 +623,10 @@ function renderTeach(){
   $('tchat').scrollTop = $('tchat').scrollHeight;
 }
 
+let teachBusy = false;
 async function teach(){
   const text = $('tq').value.trim();
+  if(teachBusy) return;
   const fd = new FormData();
   let label = text;
   if(/^https?:\/\/\S+$/.test(text)){ fd.append('link', text); label = '🔗 ' + text; }
@@ -609,14 +636,19 @@ async function teach(){
   if(focusApp) fd.append('app_hint', focusApp);
   if(newAppMode) fd.append('new_app', '1');
   if(!label) return;
+  teachBusy = true;
+  $('tq').disabled = true; $('send-btn').disabled = true;
   $('tq').value=''; pendFile=null; $('tfile').value=''; $('tpend').textContent='';
   teachLog.push({q: label, r: '…', steps: []}); renderTeach();
   const m = teachLog[teachLog.length-1];
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), askTimeoutMs);
   try{
     const resp = await fetch('/api/feed/stream',{method:'POST',
-      headers:authHeaders(), body:fd});
+      headers:authHeaders(), signal: ctrl.signal, body:fd});
     if(resp.status===401){ showAuth();
       teachLog.push({sys:'sign in first — teaching needs a login'});
+      teachBusy=false; $('tq').disabled=false; $('send-btn').disabled=false;
       renderTeach(); return; }
     await readSSE(resp, ev=>{
       if(ev.type==='answer'){
@@ -629,7 +661,15 @@ async function teach(){
       else { m.steps.push(evText(ev)); m.steps = m.steps.slice(-8); }
       renderTeach();
     });
-  }catch(e){ m.r = 'connection error: '+e; renderTeach(); }
+  }catch(e){
+    m.r = e.name === 'AbortError'
+      ? 'timed out — the agent hit its time limit (GONNA_AGENT_SECS)'
+      : 'connection error: '+e;
+    renderTeach();
+  }
+  clearTimeout(timer);
+  teachBusy = false;
+  $('tq').disabled = false; $('send-btn').disabled = false; $('tq').focus();
   renderTeach(); loadAppNodes();
 }
 
