@@ -46,12 +46,25 @@
   .anode.new.focus .adot { border-color:var(--accent); border-style:solid; }
   .aname { font-size:12px; color:var(--muted); word-break:break-all; }
   .anode.focus .aname { color:var(--text); font-weight:600; }
+  .anode.ctx .aname { color:var(--accent); }
+  .anode.ctx .adot { box-shadow:0 0 0 3px rgba(78,161,255,.22); }
   .anode { position:relative; }
   .adel { position:absolute; top:0; right:2px; opacity:0; border:none;
           background:none; color:var(--muted); cursor:pointer;
           font-size:13px; padding:2px 5px; }
   .anode:hover .adel { opacity:.9; }
   .adel:hover { color:#ff6b6b; }
+  .nmenu { position:fixed; z-index:60; min-width:160px;
+           background:var(--panel);
+           border:1px solid #2c3d5c; border-radius:8px; padding:6px;
+           text-align:left; box-shadow:0 8px 20px rgba(0,0,0,.5); }
+  .nmenu .nmenu-h { font-size:11px; color:var(--muted); padding:2px 7px 5px;
+           border-bottom:1px solid #24304a; margin-bottom:4px;
+           word-break:break-all; }
+  .nmenu button { display:block; width:100%; background:none; border:none;
+           color:var(--text); font-size:12px; padding:6px 8px;
+           border-radius:5px; cursor:pointer; text-align:left; }
+  .nmenu button:hover { background:#22304a; color:var(--accent); }
   .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
   input, textarea { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
           background:#101823; color:var(--text); font:inherit; }
@@ -144,6 +157,13 @@
   .clear { background:none; border:none; color:var(--muted); font-size:14px; cursor:pointer; }
   .clear:hover { color:var(--bad); }
   .hidden { display:none; }
+  .ctxbar { display:flex; align-items:center; gap:7px; padding:6px 10px;
+            margin-bottom:8px; background:#121a28;
+            border:1px solid #24304a; border-radius:7px;
+            font-size:12px; color:var(--muted); flex:none; }
+  .ctxbar b { color:var(--accent); font-weight:600; }
+  .ctxbar .cdot { width:10px; height:10px; border-radius:50%;
+            border:2px solid currentColor; display:inline-block; }
   .small { font-size:12px; color:var(--muted); }
   .cat { margin:10px 0; }
   .cat h4 { margin:4px 0; color:var(--accent); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
@@ -169,6 +189,7 @@
     placeholder="filter apps…" oninput="setQuery(this.value)">
     <div class="anodes" id="apps-ask"></div></aside>
   <div class="panel">
+    <div class="ctxbar" id="ctx-ask"></div>
     <div id="chat"></div>
     <div class="chatbar">
       <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
@@ -204,6 +225,7 @@
       You're the expert — teach me the app. Chat, paste a link, attach a file, or record voice.
       <span style="float:right">expert: <b id="me"></b> · <a href="#" onclick="doLogout();return false" style="color:var(--accent)">log out</a></span>
     </div>
+    <div class="ctxbar" id="ctx-feed"></div>
     <div id="tchat"></div>
     <div class="chatbar">
       <textarea id="tq" rows="2" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL"></textarea>
@@ -241,6 +263,9 @@ let chat = [];
 
 // ---- app node rail ----
 let focusApp = sessionStorage.getItem('gonna_app') || '';
+// railFocus = visual neighborhood focus, independent of the session
+// context app — 'show linkages' sets it without switching context
+let railFocus = focusApp;
 let newAppMode = false;
 // deterministic identity: name → color + abbreviation
 function appHue(name){
@@ -286,24 +311,45 @@ async function loadAppNodes(){
   lastGraph = {apps:g.apps||[], links:g.links||{}};
   renderAppNodes();
 }
+// pinned context bar — which app this pane's session is on; sits
+// outside the scrollable chat so it never scrolls away
+function renderCtx(){
+  ['ctx-ask','ctx-feed'].forEach(id=>{
+    const e = $(id); if(!e) return;
+    if(newAppMode)
+      e.innerHTML = 'session ▸ <b>new app</b> — teaching will register it';
+    else if(focusApp){
+      const hue = appHue(focusApp);
+      e.innerHTML = `session ▸ <span class="cdot" style="color:hsl(${hue},70%,60%)"></span> <b>${esc(focusApp)}</b>`;
+    } else
+      e.innerHTML = 'session ▸ <b>none</b> — pick an app node to focus';
+  });
+}
 function renderAppNodes(){
+  $('nmenu')?.remove();              // menu lives on body — drop on re-render
+  renderCtx();
   const apps = lastGraph.apps, links = lastGraph.links;
   if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  if(railFocus && !apps.includes(railFocus)) railFocus='';
   // focus-neighborhood ordering — at 100+ apps the rail shows the
-  // selected app first, its direct links right under, everything
+  // focused app first, its direct links right under, everything
   // else shrunk and faded under a separator (nothing dimmed when
-  // no app is focused)
-  const near = focusApp ? new Set(links[focusApp]||[]) : new Set();
-  const dimmed = focusApp
-    ? new Set(apps.filter(a=>a!==focusApp && !near.has(a)))
+  // nothing is focused). driven by railFocus, not the session app
+  const near = railFocus ? new Set(links[railFocus]||[]) : new Set();
+  const dimmed = railFocus
+    ? new Set(apps.filter(a=>a!==railFocus && !near.has(a)))
     : new Set();
-  const ordered = focusApp
-    ? [focusApp, ...apps.filter(a=>near.has(a)),
+  const ordered = railFocus
+    ? [railFocus, ...apps.filter(a=>near.has(a)),
        ...apps.filter(a=>dimmed.has(a))]
     : apps;
-  const shown = ordered.filter(appMatch);
+  // the text filter applies to the dimmed 'others' only — a focused
+  // app's immediate neighbors always render, else 'show linkages'
+  // combined with a leftover query would hide the very links asked for
+  const shown = ordered.filter(a=>!dimmed.has(a) || appMatch(a));
+  const otherCount = shown.filter(a=>dimmed.has(a)).length;
   // edges: focused → only inside the immediate neighborhood; else all
-  const vis = focusApp ? new Set([focusApp, ...near]) : null;
+  const vis = railFocus ? new Set([railFocus, ...near]) : null;
   const pairs = new Set();
   apps.forEach(a=> (links[a]||[]).forEach(b=>{
     if(apps.includes(b) && (!vis || (vis.has(a) && vis.has(b))))
@@ -317,11 +363,11 @@ function renderAppNodes(){
       const dim = dimmed.has(a);
       const sep = (dim && !sepDone)
         ? (sepDone=true,
-           `<div class="osep">${dimmed.size} other app${dimmed.size===1?'':'s'}</div>`)
+           `<div class="osep">${otherCount} other app${otherCount===1?'':'s'}</div>`)
         : '';
       const hue = appHue(a);
       return sep + `
-      <div class="anode ${a===focusApp?'focus':''} ${dim?'dim':''}" data-app="${esc(a)}" title="${esc(a)} — click to focus" onclick="pickApp('${esc(a)}')">
+      <div class="anode ${a===railFocus?'focus':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}" data-app="${esc(a)}" title="${esc(a)} — click for options" onclick="pickApp(event,'${esc(a)}')">
         <button class="adel" title="delete ${esc(a)}"
           onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>
         <div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>
@@ -439,6 +485,7 @@ async function doDelete(a){
     focusApp=''; sessionStorage.removeItem('gonna_app');
     chat=[]; teachLog=[]; renderChat(); renderTeach();
   }
+  if(a===railFocus) railFocus='';
   els.forEach(n=>n.classList.add('dying'));          // crush the node…
   toast(`deleted "${a}" — ${r.facts||0} fact${r.facts===1?'':'s'} wiped`, true);
   await new Promise(res=>setTimeout(res,560));       // …then clear the space
@@ -453,15 +500,49 @@ function toast(msg, ok){
   setTimeout(()=>{ t.classList.remove('show');
     setTimeout(()=>t.remove(), 400); }, ok?2800:4500);
 }
-function pickApp(a){
-  if(a===focusApp) return;                    // already selected — keep session
-  modal(`switch to ${a}?`, '', ()=>{
-    focusApp = a; newAppMode = false;
-    sessionStorage.setItem('gonna_app', a);
-    chat = []; teachLog = []; renderChat(); renderTeach();
-    loadAppNodes(); refreshStageBar();
-  });
+// node click → small popover: switch the session context, or just
+// focus the rail on that app's linkage neighborhood (no context switch)
+function pickApp(ev, a){
+  ev.stopPropagation();
+  const old = $('nmenu'); if(old) old.remove();
+  if(old && old.dataset.app===a) return;     // second click on same → close
+  const node = ev.currentTarget;
+  const m = document.createElement('div');
+  m.className = 'nmenu'; m.id = 'nmenu'; m.dataset.app = a;
+  const opts = [];
+  if(a!==focusApp)
+    opts.push(`<button onclick="event.stopPropagation();switchApp('${esc(a)}')">⇄ switch to ${esc(a)}</button>`);
+  opts.push(a!==railFocus
+    ? `<button onclick="event.stopPropagation();linkFocus('${esc(a)}')">⑂ show linkages</button>`
+    : `<button onclick="event.stopPropagation();linkFocus('')">✕ show all apps</button>`);
+  m.innerHTML = `<div class="nmenu-h">${esc(a)}${a===focusApp?' · session':''}</div>`
+    + opts.join('');
+  document.body.appendChild(m);
+  // fixed position beside the node — an in-node absolute menu gets
+  // clipped by the rail's own scroll container
+  const r = node.getBoundingClientRect();
+  m.style.left = (r.right + 6) + 'px';
+  m.style.top = Math.max(8,
+    Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
 }
+function switchApp(a){
+  focusApp = a; railFocus = a; newAppMode = false;
+  sessionStorage.setItem('gonna_app', a);
+  chat = []; teachLog = []; renderChat(); renderTeach();
+  loadAppNodes(); refreshStageBar();
+}
+function linkFocus(a){
+  railFocus = a;
+  renderAppNodes();
+}
+document.addEventListener('click', e=>{
+  const m = $('nmenu');
+  if(m && !m.contains(e.target) && !e.target.closest('.anode')) m.remove();
+});
+// the menu is fixed on body — scrolling the rail or resizing the
+// window would detach it from its node, so just close it
+document.addEventListener('scroll', ()=>$('nmenu')?.remove(), true);
+addEventListener('resize', ()=>$('nmenu')?.remove());
 function newApp(){
   if(!authToken){
     toast('sign in on the Teach tab to create an app', false);
@@ -730,8 +811,8 @@ async function checkPending(){
   if(pends.length) renderTeach();
 }
 async function resumePending(ctx){
-  if(ctx==='new'){ newAppMode=true; focusApp=''; sessionStorage.removeItem('gonna_app'); }
-  else { focusApp=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
+  if(ctx==='new'){ newAppMode=true; focusApp=''; railFocus=''; sessionStorage.removeItem('gonna_app'); }
+  else { focusApp=ctx; railFocus=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
   loadAppNodes(); refreshStageBar(); show('feed');
 }
 async function rejectPending(ctx){
@@ -830,7 +911,7 @@ function stageQuery(){
   return p;
 }
 function adoptApp(app){
-  focusApp = app; newAppMode = false;
+  focusApp = app; railFocus = app; newAppMode = false;
   sessionStorage.setItem('gonna_app', app);
 }
 function setStageCount(n){
