@@ -170,7 +170,46 @@ def answer_tools(store: Store) -> list:
         rows = store.facts(_norm(app), "commands")
         return _dump(rows)
 
-    return [list_apps, get_facts, search_facts, get_commands]
+    @tool
+    def find_connections(app: str) -> str:
+        """Relationship material for an app: other apps its facts
+        mention, apps that mention it, identifiers shared with other
+        apps (same host/DB/endpoint → shared infrastructure), and
+        indirect paths through a third app. Detection is mechanical —
+        interpreting what the links mean is your job."""
+        name = _norm(app)
+        c = store.connections(name)
+        parts = []
+        if c["mentions"]:
+            parts.append(
+                f"{name}'s facts mention: {', '.join(c['mentions'])}")
+        if c["mentioned_by"]:
+            parts.append(
+                f"{name} is mentioned in facts of: "
+                + ", ".join(c["mentioned_by"]))
+        for t, others in c["shared"].items():
+            parts.append(
+                f"shared identifier '{t}' also in: {', '.join(others)}")
+        for p in c["paths"]:
+            parts.append("indirect path: " + " → ".join(p))
+        return "\n".join(parts) if parts else "no connections detected"
+
+    @tool
+    def get_category_facts(category: str) -> str:
+        """Every app's facts in one category — the org's standard
+        pattern (e.g. 'commands' shows how apps here are typically
+        started/stopped, 'location' where they live). Use when the
+        asked app's record is thin and company convention likely
+        applies — present the pattern as inference, not record."""
+        out = []
+        for a in store.apps():
+            for r in store.facts(a, category.strip().lower()):
+                out.append(f"{a} #{r['id']}: {_render(r['data'])}")
+        return ("\n".join(out)[:8000] if out
+                else f"no '{category}' facts on any app")
+
+    return [list_apps, get_facts, search_facts, get_commands,
+            find_connections, get_category_facts]
 
 
 def describe_tools(tools: list) -> str:

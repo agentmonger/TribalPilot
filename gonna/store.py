@@ -147,6 +147,52 @@ class Store:
                     out[a].append(b)
         return out
 
+    # tokens written in facts that look like identifiers — hosts,
+    # DBs, endpoints, ports (contain a digit or ._-:/ ) — minus json
+    # keys and app names; sharing one means shared infrastructure
+    _STOP_TOKENS = {"text", "items", "name", "command", "why",
+                    "hosts", "data_json", "true", "false", "none",
+                    "null"}
+
+    def _ident_tokens(self, app: str, names: set[str]) -> set[str]:
+        blob = " ".join(r[0] for r in self.db.execute(
+            "SELECT data_json FROM facts WHERE app=?", (app,)))
+        out = set()
+        for t in re.split(r"[^A-Za-z0-9_.:/-]+", blob):
+            t = t.strip("_.:/-").lower()
+            if (len(t) >= 4 and re.search(r"[0-9_.:/-]", t)
+                    and t not in names and t not in self._STOP_TOKENS):
+                out.add(t)
+        return out
+
+    def connections(self, name: str) -> dict:
+        """Relationship material for the agent: recorded mentions,
+        identifiers shared with other apps (same host/DB/endpoint →
+        shared infra), and indirect paths through a third app.
+        Detection is mechanical — the agent does the interpreting."""
+        apps, links = self.apps(), self.links()
+        names = {a.lower() for a in apps}
+        out = {"mentions": links.get(name, []),
+               "mentioned_by": [a for a in apps
+                                if a != name
+                                and name in links.get(a, [])],
+               "shared": {}, "paths": []}
+        if name not in apps:
+            return out
+        mine = self._ident_tokens(name, names)
+        for other in apps:
+            if other == name:
+                continue
+            for t in sorted(mine & self._ident_tokens(other, names)):
+                out["shared"].setdefault(t, []).append(other)
+        seen = set()
+        for mid in out["mentions"]:          # name → mid → dst
+            for dst in links.get(mid, []):
+                if dst != name and dst not in seen:
+                    out["paths"].append([name, mid, dst])
+                    seen.add(dst)
+        return out
+
     # ---- users ----
     def create_user(self, username: str, password: str,
                     confirm_token: str | None = None) -> bool:

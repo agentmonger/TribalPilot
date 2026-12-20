@@ -62,6 +62,11 @@
               font-size:12px; color:var(--muted); }
   .stagebar span { flex:1; }
   .stagebar button { padding:4px 12px; font-size:12px; }
+  /* agent reasoning, not recorded fact — visually distinct block */
+  .inferred { color:#a8c7fa; font-style:italic; display:block;
+              background:rgba(96,135,200,.08);
+              border-left:2px solid #4a6fa5;
+              padding:3px 8px; margin:3px 0; border-radius:0 5px 5px 0; }
   .toast { position:fixed; top:16px; left:50%; transform:translateX(-50%) translateY(-8px);
            padding:9px 16px; border-radius:8px; font-size:13px; z-index:99;
            opacity:0; transition:opacity .3s, transform .3s; pointer-events:none;
@@ -346,7 +351,9 @@ function copyIcon(txt){ return `<button class="copy" title="copy" data-copy="${e
 // text → html, turning ```...``` blocks into copyable command boxes
 function renderMd(t){
   return esc(t||'(no answer)').split(/```(?:\w*\n)?/).map((seg,i)=>{
-    if(i%2===0) return seg.replace(/\n/g,'<br>');
+    if(i%2===0) return seg
+      .replace(/(^|\n)([^\n]*inferred[^\n]*)/gi,'$1<span class="inferred">$2</span>')
+      .replace(/\n/g,'<br>');
     const cmd = seg.replace(/```$/,'').trim();
     return `<div class="cmd"><span>${cmd}</span>${copyIcon(cmd)}</div>`;
   }).join('');

@@ -8,11 +8,14 @@ turning instead of leaking JSON blobs to the user.
 
 from __future__ import annotations
 
+import time
+
 from langchain_core.messages import (AIMessage, HumanMessage,
                                      SystemMessage)
 from langgraph.graph import END, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from .. import config
 from .llm import embedded_call
 
 
@@ -53,7 +56,7 @@ def _init(question: str, system: str, history: list | None) -> dict:
 
 def run(question: str, system: str, llm, tools: list,
         history: list | None = None,
-        max_steps: int = 8) -> dict:
+        max_steps: int | None = None) -> dict:
     """Drive one agent loop → {"answer": text, "tools_used": [...]}
 
     `history` — prior chat messages (HumanMessage/AIMessage) so the
@@ -64,7 +67,7 @@ def run(question: str, system: str, llm, tools: list,
     app = _build(llm, tools)
     state = app.invoke(
         _init(question, system, history),
-        {"recursion_limit": max_steps * 2})
+        {"recursion_limit": (max_steps or config.AGENT_MAX_STEPS) * 2})
     tools_used = []
     for m in state["messages"]:
         for tc in getattr(m, "tool_calls", None) or []:
@@ -76,7 +79,7 @@ def run(question: str, system: str, llm, tools: list,
 
 def stream(question: str, system: str, llm, tools: list,
            history: list | None = None,
-           max_steps: int = 8):
+           max_steps: int | None = None):
     """Same loop, yielding live events the UI can render as steps:
 
     {"type":"step"}    narrative beat (thinking, re-checking…)
@@ -88,11 +91,18 @@ def stream(question: str, system: str, llm, tools: list,
         return
     app = _build(llm, tools)
     tools_used, answer = [], ""
+    t0 = time.monotonic()
     yield {"type": "step", "text": "thinking…"}
     for chunk in app.stream(
             _init(question, system, history),
-            {"recursion_limit": max_steps * 2},
+            {"recursion_limit": (max_steps or config.AGENT_MAX_STEPS)
+             * 2},
             stream_mode="updates"):
+        if time.monotonic() - t0 > config.AGENT_MAX_SECS:
+            yield {"type": "step",
+                   "text": "reasoning time budget hit — answering "
+                           "with what I found"}
+            break
         for node, upd in chunk.items():
             msgs = upd.get("messages", [])
             if node == "agent" and msgs:
@@ -110,4 +120,8 @@ def stream(question: str, system: str, llm, tools: list,
                            "name": getattr(tm, "name", "tool"),
                            "preview": str(getattr(tm, "content",
                                                   ""))[:140]}
+    if not answer:
+        answer = ("inferred: I hit my reasoning budget before "
+                  "finishing — try a narrower question, or raise "
+                  "GONNA_AGENT_STEPS/GONNA_AGENT_SECS")
     yield {"type": "answer", "text": answer, "tools_used": tools_used}
