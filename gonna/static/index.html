@@ -15,47 +15,66 @@
                padding:8px 12px; cursor:pointer; border-bottom:2px solid transparent; }
   nav button.active { color:var(--text); border-bottom-color:var(--accent); }
   main { max-width:1100px; margin:24px auto; padding:0 16px; }
-  .appview { display:flex; gap:14px; align-items:flex-start; }
-  .appview .panel { flex:1; min-width:0; }
-  .apps { width:150px; flex:none; background:var(--panel); border:1px solid #26314a;
-          border-radius:10px; padding:16px 8px; display:flex; flex-direction:column;
-          gap:6px; align-items:center; position:relative; }
-  .apps svg.edges { position:absolute; inset:0; z-index:0; pointer-events:none; }
-  .apps .anode, .apps .small { position:relative; z-index:1; }
-  .asearch { width:100%; box-sizing:border-box; background:#0d141f;
+  /* the app graph IS the page — a full-size map stage per view */
+  .mapfull { position:relative; height:calc(100vh - 150px); min-height:420px;
+             background:var(--panel); border:1px solid #26314a;
+             border-radius:10px; overflow:hidden; }
+  .mapworld { position:absolute; inset:0; }
+  .mapworld svg.edges { position:absolute; inset:0; z-index:1;
+                        pointer-events:none; }
+  .maptools { position:absolute; top:10px; left:10px; z-index:5;
+              display:flex; gap:6px; width:min(360px,70%); }
+  .maptools .asearch { flex:1; }
+  .maptools button { flex:none; font-size:12px; padding:6px 10px;
+                     border:1px solid #26314a; border-radius:6px;
+                     background:#0d141f; }
+  .maptools .newapp { color:var(--accent); border-color:var(--accent);
+                      font-weight:700; }
+  .maptools .newapp:hover { background:var(--accent); color:#08111f; }
+  /* reset-layout button floats top-right over the map */
+  .mapreset { position:absolute; top:10px; right:10px; z-index:5;
+              width:30px; height:30px; border-radius:6px; font-size:15px;
+              border:1px solid #26314a; background:#0d141f;
+              color:var(--muted); cursor:pointer; }
+  .mapreset:hover { border-color:var(--accent); color:var(--accent); }
+  .asearch { box-sizing:border-box; background:#0d141f;
              border:1px solid #26314a; border-radius:6px; color:var(--text);
-             font-size:11px; padding:5px 7px; }
-  .anodes { width:100%; display:flex; flex-direction:column; gap:6px;
-            align-items:center; position:relative; overflow-y:auto;
-            max-height:calc(100vh - 200px); }
-  .anode.dim { opacity:.32; }
-  .anode.dim .adot { width:30px; height:30px; font-size:10px; }
-  .anode.dim:hover { opacity:.75; }
-  .osep { font-size:10px; color:var(--muted); letter-spacing:.6px;
-          padding:3px 0; width:80%; text-align:center;
-          border-top:1px dashed #26314a; }
-  .apps .small { text-align:center; }
-  .anode { cursor:pointer; text-align:center; width:100%; padding:4px 0; }
+             font-size:12px; padding:7px 9px; }
+  /* map nodes — draggable dots; click opens the session chat modal */
+  .mapnode { position:absolute; width:112px; margin-left:-56px; top:0;
+             transform:translateY(-50%); text-align:center; cursor:grab;
+             z-index:2; touch-action:none; user-select:none; }
+  .mapnode.drag { cursor:grabbing; z-index:6; }
   .adot { width:42px; height:42px; border-radius:50%; border:2px solid var(--accent);
           margin:0 auto 4px; display:flex; align-items:center; justify-content:center;
           font-weight:700; font-size:15px; color:var(--accent); background:#101823; }
-  .anode.focus .adot { background:var(--accent); color:#08111f;
-          box-shadow:0 0 10px rgba(78,161,255,.5); }
-  .anode.new .adot { border-style:dashed; color:var(--muted);
-          border-color:#3a4a66; }
-  .anode.new.focus .adot { border-color:var(--accent); border-style:solid; }
   .aname { font-size:12px; color:var(--muted); word-break:break-all; }
-  .anode.focus .aname { color:var(--text); font-weight:600; }
-  .anode.ctx .aname { color:var(--accent); }
-  .anode.ctx .adot { box-shadow:0 0 0 3px rgba(78,161,255,.22); }
-  .anode { position:relative; }
-  .adel { position:absolute; top:0; right:2px; opacity:0; border:none;
+  .mapnode:hover .adot { box-shadow:0 0 10px rgba(78,161,255,.45); }
+  .mapnode.ctr .adot { background:var(--accent); color:#08111f;
+                       border-color:var(--accent);
+                       box-shadow:0 0 12px rgba(78,161,255,.5); }
+  .mapnode.ctr .aname { color:var(--text); font-weight:600; }
+  .mapnode.ctx .aname { color:var(--accent); }
+  .mapnode.ctx .adot { box-shadow:0 0 0 3px rgba(78,161,255,.22); }
+  .mapnode.dim { opacity:.25; }
+  .mapnode.dim:hover { opacity:.85; }
+  .adel { position:absolute; top:0; right:8px; opacity:0; border:none;
           background:none; color:var(--muted); cursor:pointer;
-          font-size:13px; padding:2px 5px; }
-  .anode:hover .adel { opacity:.9; }
+          font-size:13px; padding:2px 5px; z-index:3; }
+  .mapnode:hover .adel { opacity:.9; }
   .adel:hover { color:#ff6b6b; }
-  .nmenu { position:fixed; z-index:60; min-width:160px;
-           background:var(--panel);
+  /* the agent session chat opens as a modal over the map */
+  .chatov { position:fixed; inset:0; background:rgba(0,0,0,.6); z-index:80;
+            display:flex; align-items:flex-start; justify-content:center;
+            padding-top:7vh; }
+  .chatwrap { position:relative; width:min(760px,94vw);
+              max-height:84vh; overflow-y:auto; }
+  .chatwrap .panel { margin-bottom:0; }
+  .chatx { position:absolute; top:12px; right:12px; z-index:3;
+           font-size:15px; padding:4px 8px; }
+  nav button.dot::after { content:' •'; color:#d9a95c; }
+  /* small node menu — appears on node click before opening chat */
+  .nmenu { position:fixed; z-index:90; min-width:170px; background:var(--panel);
            border:1px solid #2c3d5c; border-radius:8px; padding:6px;
            text-align:left; box-shadow:0 8px 20px rgba(0,0,0,.5); }
   .nmenu .nmenu-h { font-size:11px; color:var(--muted); padding:2px 7px 5px;
@@ -65,6 +84,10 @@
            color:var(--text); font-size:12px; padding:6px 8px;
            border-radius:5px; cursor:pointer; text-align:left; }
   .nmenu button:hover { background:#22304a; color:var(--accent); }
+  /* node pulses while its session is mid-run — closing the modal never
+     loses work, the dot tells you it's still thinking */
+  .mapnode.busy .adot { animation:busypulse 1.1s ease-in-out infinite; }
+  @keyframes busypulse { 50% { box-shadow:0 0 14px rgba(78,161,255,.9); } }
   .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
   input, textarea { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
           background:#101823; color:var(--text); font:inherit; }
@@ -115,10 +138,10 @@
   .toast.ok  { background:#12351f; border:1px solid #2e7d4f; color:#7de2a8; }
   .toast.err { background:#3a1520; border:1px solid #a33;      color:#ff9d9d; }
   /* delete feedback: red blink on failure, crush-and-clear on success */
-  .anode.errblink .adot { animation:errblink .45s ease-in-out 3; }
+  .mapnode.errblink .adot { animation:errblink .45s ease-in-out 3; }
   @keyframes errblink { 50% { border-color:#ff5a5a!important; color:#ff5a5a!important;
     box-shadow:0 0 12px rgba(255,90,90,.8); } }
-  .anode.dying { pointer-events:none; animation:crush .55s ease-in forwards; }
+  .mapnode.dying { pointer-events:none; animation:crush .55s ease-in forwards; }
   @keyframes crush { 35% { transform:scale(1.1) rotate(-4deg); }
     100% { transform:scale(0) rotate(30deg); opacity:0; } }
   /* modal — replaces native confirm/prompt */
@@ -153,6 +176,16 @@
           align-self:flex-start; background:#16202f;
           border:1px solid var(--accent); color:var(--accent);
           border-radius:6px; padding:3px 8px; font-size:12px; }
+  /* knowledge view — app picker list + detail pane */
+  .knowwrap { display:flex; gap:14px; align-items:flex-start; }
+  .knowlist { width:190px; flex:none; max-height:70vh; overflow-y:auto; }
+  .kapp { padding:7px 10px; border:1px solid #26314a; border-radius:6px;
+          margin-bottom:5px; cursor:pointer; background:#0d141f; }
+  .kapp b { display:block; font-size:13px; }
+  .kapp .small { color:var(--muted); font-size:11px; }
+  .kapp:hover { border-color:var(--accent); }
+  .kapp.sel { border-color:var(--accent); background:#101823; }
+  .knowdetail { flex:1; min-width:0; }
   .attachchip button { background:none; border:none; color:var(--muted);
           cursor:pointer; font-size:13px; padding:0 2px; }
   .attachchip button:hover { color:var(--bad); }
@@ -192,30 +225,49 @@
 <main>
 
 <section id="view-ask">
-  <div class="appview">
-  <aside class="apps"><input class="asearch" id="asearch-ask"
-    placeholder="filter apps…" oninput="setQuery(this.value)">
-    <div class="anodes" id="apps-ask"></div></aside>
-  <div class="panel">
-    <div class="ctxbar" id="ctx-ask"></div>
-    <div id="chat"></div>
-    <div class="chatbar">
-      <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
-      <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
-      <button class="primary" id="ask-btn" title="Enter sends · Shift+Enter for a new line" onclick="ask()">Ask</button>
-      <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
+  <div class="mapfull" id="mapfull-ask">
+    <div class="maptools">
+      <input class="asearch" id="asearch-ask" placeholder="find app…"
+        oninput="setQuery(this.value)">
     </div>
-    <div class="small" id="arec-status"></div>
+    <button class="mapreset" title="reset layout — back to the original map"
+            onclick="refitMaps()">⟳</button>
+    <div class="mapworld" id="mapw-ask"></div>
   </div>
+  <div class="chatov hidden" id="chatov-ask" onclick="if(event.target===this)closeChat('ask')">
+    <div class="chatwrap">
+      <button class="clear chatx" title="back to map" onclick="closeChat('ask')">✕</button>
+      <div class="panel">
+        <div class="ctxbar" id="ctx-ask"></div>
+        <div id="chat"></div>
+        <div class="chatbar">
+          <textarea id="q" rows="2" placeholder="ask anything about the app — what it does, how it works, architecture…"></textarea>
+          <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
+          <button class="primary" id="ask-btn" title="Enter sends · Shift+Enter for a new line" onclick="ask()">Ask</button>
+          <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
+        </div>
+        <div class="small" id="arec-status"></div>
+      </div>
+    </div>
   </div>
 </section>
 
 <section id="view-feed" class="hidden">
-  <div class="appview">
-  <aside class="apps"><input class="asearch" id="asearch-feed"
-    placeholder="filter apps…" oninput="setQuery(this.value)">
-    <div class="anodes" id="apps-feed"></div></aside>
-  <div class="panel" id="loginbox">
+  <div class="mapfull" id="mapfull-feed">
+    <div class="maptools">
+      <input class="asearch" id="asearch-feed" placeholder="find app…"
+        oninput="setQuery(this.value)">
+      <button class="newapp" onclick="newApp()"
+        title="register a new application">+ new app</button>
+    </div>
+    <button class="mapreset" title="reset layout — back to the original map"
+            onclick="refitMaps()">⟳</button>
+    <div class="mapworld" id="mapw-feed"></div>
+  </div>
+  <div class="chatov hidden" id="chatov-feed" onclick="if(event.target===this)closeChat('feed')">
+    <div class="chatwrap">
+      <button class="clear chatx" title="back to map" onclick="closeChat('feed')">✕</button>
+      <div class="panel" id="loginbox">
     <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in as the expert.</div>
     <div class="chatbar" style="margin-bottom:8px">
       <input id="lu" placeholder="email" autocomplete="username">
@@ -224,7 +276,6 @@
     <div class="chatbar">
       <button class="primary" onclick="doAuth('login')">log in</button>
       <button class="clear" onclick="doAuth('signup')">sign up</button>
-      <button class="clear" onclick="doAuth('demo')">continue as demo user</button>
     </div>
     <div class="small" id="lmsg" style="margin-top:8px"></div>
   </div>
@@ -243,7 +294,7 @@
       <input id="tfile" type="file" class="hidden">
       <button class="clear" title="attach file" id="tattach-btn" onclick="$('tfile').click()">📎</button>
       <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
-      <button class="primary" id="send-btn" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Send</button>
+      <button class="primary" id="send-btn" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Learn</button>
     </div>
     <div id="stagebar" class="stagebar hidden">
       <span id="stagecount"></span>
@@ -253,11 +304,17 @@
     </div>
     <div class="small" id="trec-status" style="margin-top:6px"></div>
   </div>
+    </div>
   </div>
 </section>
 
 <section id="view-know" class="hidden">
-  <div class="panel"><h3>What the agent has recorded</h3><div id="know-list" class="small">loading…</div></div>
+  <div class="panel"><h3>What the agent has recorded</h3>
+    <div class="knowwrap">
+      <div class="knowlist" id="know-apps"></div>
+      <div class="knowdetail small" id="know-list">pick an app on the left</div>
+    </div>
+  </div>
 </section>
 
 </main>
@@ -273,11 +330,20 @@ sessionStorage.removeItem('gonna_chat');   // start blank every load
 let chat = [];
 
 // ---- app node rail ----
+// a bad 'undefined'/'null' string can land in sessionStorage — never honor it
 let focusApp = sessionStorage.getItem('gonna_app') || '';
-// railFocus = visual neighborhood focus, independent of the session
-// context app — 'show linkages' sets it without switching context
-let railFocus = focusApp;
+if(focusApp==='undefined' || focusApp==='null'){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
 let newAppMode = false;
+// mapCenter = node pinned at the middle of the map (search/context focus);
+// mapPos = world coords per app — draggable layout, persisted per tab
+let mapCenter = '';
+let mapPos = {};
+// apps the user dragged by hand — the layout engine never moves them
+// again until the map is reset
+const pinned = new Set();
+try{ mapPos = JSON.parse(sessionStorage.getItem('gonna_mappos')||'{}'); }
+catch(e){ mapPos = {}; }
+function saveMapPos(){ sessionStorage.setItem('gonna_mappos', JSON.stringify(mapPos)); }
 // deterministic identity: name → color + abbreviation
 function appHue(name){
   let h = 0;
@@ -294,14 +360,21 @@ function appAbbr(name){
     ? parts.map(p=>p[0]).join('').slice(0,3)          // payment-svc → PS
     : name.slice(0,2)).toUpperCase();
 }
-// rail filter state — one query shared by both tabs
+// map search — one query shared by both tabs; the best match gets
+// pinned to the stage center, non-matches dim
 let appQuery = '';
 function setQuery(v){
   appQuery = v;
   ['asearch-ask','asearch-feed'].forEach(i=>{
     const e = $(i); if(e && e.value!==v) e.value = v;
   });
-  renderAppNodes();            // re-filter from cache — no refetch per key
+  const q = v.trim().toLowerCase();
+  if(q){
+    const m = lastGraph.apps.filter(appMatch);
+    mapCenter = m.find(a=>a.toLowerCase().startsWith(q)) || m[0] || '';
+  } else mapCenter = '';
+  resetViews();                  // drop pan/zoom so the match lands centered
+  renderMaps();
 }
 // fuzzy match — substring, then abbreviation, then subsequence so
 // typos and skipped chars still find the app: 'ordr' → order-api,
@@ -320,7 +393,7 @@ async function loadAppNodes(){
   const g = await fetch('/api/graph').then(r=>r.json())
     .catch(()=>({apps:[],links:{}}));
   lastGraph = {apps:g.apps||[], links:g.links||{}};
-  renderAppNodes();
+  renderMaps();
 }
 // pinned context bar — which app this pane's session is on; sits
 // outside the scrollable chat so it never scrolls away
@@ -333,100 +406,282 @@ function renderCtx(){
       const hue = appHue(focusApp);
       e.innerHTML = `session ▸ <span class="cdot" style="color:hsl(${hue},70%,60%)"></span> <b>${esc(focusApp)}</b>`;
     } else
-      e.innerHTML = 'session ▸ <b>none</b> — pick an app node to focus';
+      e.innerHTML = 'session ▸ <b>none</b> — click an app node on the map';
   });
 }
-function renderAppNodes(){
-  $('nmenu')?.remove();              // menu lives on body — drop on re-render
-  renderCtx();
-  const apps = lastGraph.apps, links = lastGraph.links;
-  if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
-  if(railFocus && !apps.includes(railFocus)) railFocus='';
-  // focus-neighborhood ordering — at 100+ apps the rail shows the
-  // focused app first, its direct links right under, everything
-  // else shrunk and faded under a separator (nothing dimmed when
-  // nothing is focused). driven by railFocus, not the session app
-  const near = railFocus ? new Set(links[railFocus]||[]) : new Set();
-  const dimmed = railFocus
-    ? new Set(apps.filter(a=>a!==railFocus && !near.has(a)))
-    : new Set();
-  const ordered = railFocus
-    ? [railFocus, ...apps.filter(a=>near.has(a)),
-       ...apps.filter(a=>dimmed.has(a))]
-    : apps;
-  // the text filter applies to the dimmed 'others' only — a focused
-  // app's immediate neighbors always render, else 'show linkages'
-  // combined with a leftover query would hide the very links asked for
-  const shown = ordered.filter(a=>!dimmed.has(a) || appMatch(a));
-  const otherCount = shown.filter(a=>dimmed.has(a)).length;
-  // edges: focused → only inside the immediate neighborhood; else all
-  const vis = railFocus ? new Set([railFocus, ...near]) : null;
-  const pairs = new Set();
-  apps.forEach(a=> (links[a]||[]).forEach(b=>{
-    if(apps.includes(b) && (!vis || (vis.has(a) && vis.has(b))))
-      pairs.add([a,b].sort().join('|'));
-  }));
-  lastPairs = pairs;
-  ['apps-ask','apps-feed'].forEach(id=>{
-    if(!$(id)) return;
-    let sepDone = false;
-    $(id).innerHTML = (shown.length ? shown.map(a=>{
-      const dim = dimmed.has(a);
-      const sep = (dim && !sepDone)
-        ? (sepDone=true,
-           `<div class="osep">${otherCount} other app${otherCount===1?'':'s'}</div>`)
-        : '';
-      const hue = appHue(a);
-      return sep + `
-      <div class="anode ${a===railFocus?'focus':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}" data-app="${esc(a)}" title="${esc(a)} — click for options" onclick="pickApp(event,'${esc(a)}')">
-        <button class="adel" title="delete ${esc(a)}"
-          onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>
-        <div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>
-        <div class="aname">${esc(a)}</div>
-      </div>`;
-    }).join('')
-      : (apps.length
-         ? '<div class="small">no apps match the filter</div>'
-         : '<div class="small">no apps yet — teach me on the Teach tab</div>'))
-      + `<div class="anode new ${newAppMode?'focus':''}" onclick="newApp()"
-           title="teach a new application">
-         <div class="adot">+</div><div class="aname">new app</div></div>`;
-    drawEdges($(id), pairs);
+// tiny force layout — spiral-seed positions, pairwise repulsion, link
+// springs, center gravity; a pinned node stays put while others settle
+function layoutApps(iters, pin){
+  const apps = lastGraph.apps, links = lastGraph.links || {};
+  const fixed = a => a===pin || pinned.has(a);
+  apps.forEach((a,i)=>{
+    if(!mapPos[a]){
+      const t = i*2.399963, r = 46*Math.sqrt(i+1);
+      mapPos[a] = {x:r*Math.cos(t), y:r*Math.sin(t)};
+    }
   });
+  for(let it=0; it<iters; it++){
+    for(let i=0;i<apps.length;i++) for(let j=i+1;j<apps.length;j++){
+      const A=apps[i], B=apps[j], pa=mapPos[A], pb=mapPos[B];
+      if(!pa||!pb) continue;
+      const dx=pa.x-pb.x, dy=pa.y-pb.y, d2=dx*dx+dy*dy||0.01, d=Math.sqrt(d2);
+      const f=Math.min(8000/d2, 8), fx=dx/d*f, fy=dy/d*f;
+      if(!fixed(A)){ pa.x+=fx; pa.y+=fy; }
+      if(!fixed(B)){ pb.x-=fx; pb.y-=fy; }
+    }
+    const seen = new Set();
+    for(const a of apps) for(const b of (links[a]||[])){
+      const k = a<b ? a+'|'+b : b+'|'+a;
+      if(seen.has(k)) continue; seen.add(k);
+      const pa=mapPos[a], pb=mapPos[b]; if(!pa||!pb) continue;
+      const dx=pb.x-pa.x, dy=pb.y-pa.y, d=Math.sqrt(dx*dx+dy*dy)||0.01;
+      const f=(d-150)*0.04, fx=dx/d*f, fy=dy/d*f;
+      if(!fixed(a)){ pa.x+=fx; pa.y+=fy; }
+      if(!fixed(b)){ pb.x-=fx; pb.y-=fy; }
+    }
+    for(const a of apps){
+      if(fixed(a)) continue;
+      const p=mapPos[a]; p.x-=p.x*0.02; p.y-=p.y*0.02;
+    }
+    // the focus node snaps to world-center — unless the user dragged it,
+    // in which case their placement wins
+    if(pin && mapPos[pin] && !pinned.has(pin)){ mapPos[pin].x=0; mapPos[pin].y=0; }
+  }
+  // collision pass — node dots + labels need ~110 world units of elbow
+  // room; push apart any pair still closer than that
+  const MIN = 135;
+  for(let it=0; it<40; it++){
+    let movedAny = false;
+    for(let i=0;i<apps.length;i++) for(let j=i+1;j<apps.length;j++){
+      const A=apps[i], B=apps[j], pa=mapPos[A], pb=mapPos[B];
+      if(!pa||!pb) continue;
+      let dx=pb.x-pa.x, dy=pb.y-pa.y;
+      let d=Math.sqrt(dx*dx+dy*dy);
+      if(d>=MIN) continue;
+      if(d<0.01){ dx=Math.random()-0.5; dy=Math.random()-0.5; d=1; }
+      const push=(MIN-d)/d/2;
+      if(!fixed(A)){ pa.x-=dx*push; pa.y-=dy*push; }
+      if(!fixed(B)){ pb.x+=dx*push; pb.y+=dy*push; }
+      movedAny = true;
+    }
+    if(!movedAny) break;
+  }
 }
-// svg overlay of connection edges — curves bow left of the nodes so a
-// link spanning several apps reads as a bracket, not a strike-through;
-// ends hide under the opaque dots so lines look anchored to the rim
-let lastPairs = new Set();
-function drawEdges(rail, pairs){
-  rail.querySelector('svg.edges')?.remove();
-  if(!pairs.size) return;
-  const r = rail.getBoundingClientRect();
-  const pt = a=>{
-    const d = rail.querySelector(`.anode[data-app="${CSS.escape(a)}"] .adot`);
-    if(!d) return null;
-    const b = d.getBoundingClientRect();
-    // content coords: rail scrolls, so offset by how far it's scrolled
-    return {x:b.left+b.width/2-r.left,
-            y:b.top+b.height/2-r.top+rail.scrollTop};
-  };
-  const paths = [...pairs].map(p=>{
-    const [a,b] = p.split('|'), pa = pt(a), pb = pt(b);
-    if(!pa || !pb) return '';
-    const dx = 24;
-    return `<path d="M ${pa.x} ${pa.y} C ${pa.x-dx} ${pa.y}, ${pb.x-dx} ${pb.y}, ${pb.x} ${pb.y}"` +
-      ` fill="none" stroke="hsl(${appHue(a)},60%,55%)" stroke-opacity=".4"` +
-      ` stroke-width="1.6"><title>${esc(a)} ↔ ${esc(b)}</title></path>`;
+// world→screen fit: scale the layout's bounding box into the stage —
+// a focused node lands on the stage center, not the bbox center
+function fitMap(st){
+  const apps = lastGraph.apps.filter(a=>mapPos[a]);
+  const W = st.clientWidth||800, H = st.clientHeight||500;
+  if(!apps.length) return {s:1, ox:W/2, oy:H/2};
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const a of apps){ const p=mapPos[a];
+    x0=Math.min(x0,p.x); y0=Math.min(y0,p.y);
+    x1=Math.max(x1,p.x); y1=Math.max(y1,p.y); }
+  const s = Math.min((W-160)/Math.max(x1-x0,120),
+                     (H-160)/Math.max(y1-y0,120), 1.5);
+  const p = (mapCenter && mapPos[mapCenter]) ? mapPos[mapCenter]
+          : {x:(x0+x1)/2, y:(y0+y1)/2};
+  return {s, ox:W/2-p.x*s, oy:H/2-p.y*s};
+}
+function edgePairs(){
+  const seen = new Set(), out = [];
+  const links = lastGraph.links || {};
+  for(const a of lastGraph.apps) for(const b of (links[a]||[])){
+    const k = a<b ? a+'|'+b : b+'|'+a;
+    if(!seen.has(k) && mapPos[a] && mapPos[b]){ seen.add(k); out.push([a,b]); }
+  }
+  return out;
+}
+function edgeSvg(st, fit){
+  return edgePairs().map(([a,b])=>{
+    const hot = mapCenter && (a===mapCenter || b===mapCenter);
+    return `<line x1="${mapPos[a].x*fit.s+fit.ox}" y1="${mapPos[a].y*fit.s+fit.oy}"` +
+      ` x2="${mapPos[b].x*fit.s+fit.ox}" y2="${mapPos[b].y*fit.s+fit.oy}"` +
+      ` stroke="hsl(${appHue(a)},60%,55%)" stroke-opacity="${hot?'.85':'.22'}"` +
+      ` stroke-width="${hot?2:1.3}"><title>${esc(a)} ↔ ${esc(b)}</title></line>`;
   }).join('');
-  // svg must cover the whole scrollable height, not just the viewport
-  const h = Math.max(r.height, rail.scrollHeight);
-  rail.insertAdjacentHTML('afterbegin',
-    `<svg class="edges" viewBox="0 0 ${r.width} ${h}"` +
-    ` width="${r.width}" height="${h}">${paths}</svg>`);
 }
-window.addEventListener('resize', ()=>{
-  ['apps-ask','apps-feed'].forEach(id=>{ if($(id)) drawEdges($(id), lastPairs); });
+// draw one stage from its current fit transform (no relayout)
+function drawStage(st){
+  const w = st.querySelector('.mapworld');
+  const fit = st._fit, apps = lastGraph.apps;
+  const S = a => ({x:mapPos[a].x*fit.s+fit.ox, y:mapPos[a].y*fit.s+fit.oy});
+  const svg = `<svg class="edges" width="${st.clientWidth}" height="${st.clientHeight}">`
+    + edgeSvg(st, fit) + `</svg>`;
+  w.innerHTML = !apps.length
+    ? '<div class="small" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">no apps yet — teach me on the Teach tab</div>'
+    : svg + apps.map(a=>{
+        const p = S(a), hue = appHue(a);
+        const dim = appQuery.trim() && !appMatch(a);
+        return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}"` +
+          ` data-app="${esc(a)}" style="left:${p.x}px;top:${p.y}px"` +
+          ` title="${esc(a)}"` +
+          ` onpointerdown="mapDown(event,'${esc(a)}')">` +
+          `<button class="adel" title="delete ${esc(a)}" onpointerdown="event.stopPropagation()"` +
+          ` onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>` +
+          `<div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>` +
+          `<div class="aname">${esc(a)}</div></div>`;
+      }).join('');
+}
+// reposition existing nodes+edges to the stage's current fit (pan/zoom)
+function positionStage(st){
+  const fit = st._fit; if(!fit) return;
+  st.querySelectorAll('.mapnode').forEach(n=>{
+    const p = mapPos[n.dataset.app]; if(!p) return;
+    n.style.left = (p.x*fit.s+fit.ox)+'px';
+    n.style.top  = (p.y*fit.s+fit.oy)+'px';
+  });
+  redrawEdges(st);
+}
+// pan by dragging empty space, zoom with the wheel toward the cursor —
+// once the user moves the view themselves we stop auto-fitting (_userView)
+function initMapStage(st){
+  if(st._mapInit) return; st._mapInit = true;
+  st.addEventListener('pointerdown', e=>{
+    if(e.target.closest('.mapnode') || e.target.closest('.maptools')
+       || e.target.closest('.mapreset')) return;
+    e.preventDefault();
+    const fit = st._fit; if(!fit) return;
+    const sx=e.clientX, sy=e.clientY, ox0=fit.ox, oy0=fit.oy;
+    const mv = ev=>{
+      st._userView = true;
+      fit.ox = ox0+ev.clientX-sx; fit.oy = oy0+ev.clientY-sy;
+      positionStage(st);
+    };
+    const up = ()=>{
+      document.removeEventListener('pointermove', mv);
+      document.removeEventListener('pointerup', up);
+    };
+    document.addEventListener('pointermove', mv);
+    document.addEventListener('pointerup', up, {once:true});
+  });
+  st.addEventListener('wheel', e=>{
+    e.preventDefault();
+    const fit = st._fit; if(!fit) return;
+    const r = st.getBoundingClientRect();
+    const cx = e.clientX-r.left, cy = e.clientY-r.top;
+    const ns = Math.min(4, Math.max(0.15, fit.s*Math.exp(-e.deltaY*0.0015)));
+    const wx = (cx-fit.ox)/fit.s, wy = (cy-fit.oy)/fit.s;
+    fit.s = ns; fit.ox = cx-wx*ns; fit.oy = cy-wy*ns;
+    st._userView = true;
+    positionStage(st);
+  }, {passive:false});
+}
+function resetViews(){
+  document.querySelectorAll('.mapfull').forEach(st=>{ st._userView=false; });
+}
+function renderMaps(full){
+  renderCtx();
+  const apps = lastGraph.apps;
+  if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  if(mapCenter && !apps.includes(mapCenter)) mapCenter='';
+  for(const a of Object.keys(mapPos)) if(!apps.includes(a)) delete mapPos[a];
+  layoutApps(full?160:25, mapCenter||null);
+  saveMapPos();
+  [['mapfull-ask','mapw-ask'],['mapfull-feed','mapw-feed']].forEach(([sid])=>{
+    const st = $(sid);
+    if(!st || st.clientWidth<40) return;          // hidden tab → fit later
+    if(!st._userView) st._fit = fitMap(st);        // keep user's pan/zoom
+    initMapStage(st);
+    drawStage(st);
+  });
+}
+// node pointer handling — <6px of travel = a click (open the chat modal),
+// more = a drag; edges follow live and the map relaxes around the drop
+let drag = null;
+function mapDown(ev, a){
+  ev.preventDefault();
+  const node = ev.currentTarget;
+  drag = {app:a, node, stage:node.closest('.mapfull'), moved:0, lx:ev.clientX, ly:ev.clientY};
+  node.classList.add('drag');
+  document.addEventListener('pointermove', mapMove);
+  document.addEventListener('pointerup', mapUp, {once:true});
+}
+function mapMove(ev){
+  if(!drag) return;
+  const dx = ev.clientX - drag.lx, dy = ev.clientY - drag.ly;
+  drag.lx = ev.clientX; drag.ly = ev.clientY;
+  drag.moved += Math.abs(dx)+Math.abs(dy);
+  const fit = drag.stage._fit || {s:1};
+  const p = mapPos[drag.app];
+  p.x += dx/fit.s; p.y += dy/fit.s;
+  drag.node.style.left = (p.x*fit.s+fit.ox)+'px';
+  drag.node.style.top  = (p.y*fit.s+fit.oy)+'px';
+  redrawEdges(drag.stage);
+}
+function mapUp(ev){
+  document.removeEventListener('pointermove', mapMove);
+  if(!drag) return;
+  const {app, moved, stage} = drag;
+  drag.node.classList.remove('drag');
+  drag = null;
+  if(moved<6 && ev){ nodeMenu(stage.id==='mapfull-feed'?'feed':'ask', app, ev.clientX, ev.clientY); return; }
+  // keep the node where it was dropped — pinned, never pulled back to
+  // center; the rest of the map relaxes around it
+  pinned.add(app);
+  if(app===mapCenter) mapCenter='';
+  layoutApps(60, null);
+  saveMapPos(); renderMaps();
+}
+// per-app session memory — switching nodes keeps each app's log, so
+// reopening a node resumes its chat (a mid-run answer streams back in)
+const chatCache = {ask:{}, feed:{}};
+// which app currently has an agent working — its node pulses on the map
+let busyApp = '';
+function setBusyNode(a, on){
+  document.querySelectorAll(`.mapnode[data-app="${CSS.escape(a)}"]`)
+    .forEach(n=>n.classList.toggle('busy', on));
+}
+// node click → small menu: chat (resume if a session exists) or just
+// center the map on it; never opens the modal by accident
+function nodeMenu(view, a, x, y){
+  $('nmenu')?.remove();
+  const m = document.createElement('div');
+  m.className='nmenu'; m.id='nmenu';
+  const hasSession = a===focusApp || (chatCache[view][a]||[]).length>0;
+  const verb = view==='feed' ? 'teach' : 'ask';
+  m.innerHTML = `<div class="nmenu-h">${esc(a)}${a===focusApp?' · session':''}</div>` +
+    `<button onclick="event.stopPropagation();$('nmenu').remove();openChat('${view}','${esc(a)}')">` +
+    `${hasSession?'💬 resume '+verb:'💬 '+verb+' '+esc(a)}</button>` +
+    `<button onclick="event.stopPropagation();centerOn('${esc(a)}')">◎ center on map</button>`;
+  document.body.appendChild(m);
+  m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8)+'px';
+  m.style.top  = Math.min(y, innerHeight - m.offsetHeight - 8)+'px';
+}
+function centerOn(a){
+  mapCenter = a; resetViews(); renderMaps(); $('nmenu')?.remove();
+}
+document.addEventListener('click', e=>{
+  const m = $('nmenu');
+  // clicks on a node open/move the menu — they must not close it
+  if(m && !m.contains(e.target) && !e.target.closest('.mapnode')) m.remove();
 });
+// the agent session is a modal — open the node's own chat, switching
+// context swaps each app's log in/out of per-app memory
+function openChat(view, a){
+  if(a && a!==focusApp){
+    chatCache.ask[focusApp] = chat;          // stash current
+    chatCache.feed[focusApp] = teachLog;
+    focusApp=a; newAppMode=false; sessionStorage.setItem('gonna_app',a);
+    chat = chatCache.ask[a]||[];             // restore target app's
+    teachLog = chatCache.feed[a]||[];
+    renderChat(); renderTeach(); refreshStageBar();
+    mapCenter=a; resetViews();
+  }
+  $('chatov-'+view).classList.remove('hidden');
+  renderMaps();
+}
+function closeChat(view){ $('chatov-'+view).classList.add('hidden'); }
+// ⟳ reset — wipe dragged positions, pins, pan/zoom and the focus so the
+// map comes back exactly like a fresh load
+function refitMaps(){
+  pinned.clear(); mapPos={}; saveMapPos(); mapCenter='';
+  resetViews(); renderMaps(true);
+}
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape'){ closeChat('ask'); closeChat('feed'); }
+});
+window.addEventListener('resize', ()=>renderMaps());
 // one styled modal for every confirm — native confirm/prompt can't
 // be themed and block the tab. opts.inputs renders multiple fields;
 // opts.mustMatch requires field 0 and 1 to agree (retype-to-confirm);
@@ -486,7 +741,7 @@ async function doDelete(a){
   const r = await fetch('/api/apps/'+encodeURIComponent(a),
     {method:'DELETE', headers:authHeaders()}).then(r=>r.json())
     .catch(e=>({error:String(e)}));
-  const els = document.querySelectorAll(`.anode[data-app="${CSS.escape(a)}"]`);
+  const els = document.querySelectorAll(`.mapnode[data-app="${CSS.escape(a)}"]`);
   if(r.error){
     els.forEach(n=>{ n.classList.add('errblink');
       setTimeout(()=>n.classList.remove('errblink'), 1500); });
@@ -495,8 +750,10 @@ async function doDelete(a){
   if(a===focusApp){                    // deleted the app we were on
     focusApp=''; sessionStorage.removeItem('gonna_app');
     chat=[]; teachLog=[]; renderChat(); renderTeach();
+    closeChat('ask'); closeChat('feed');
   }
-  if(a===railFocus) railFocus='';
+  if(a===mapCenter) mapCenter='';
+  delete mapPos[a];
   els.forEach(n=>n.classList.add('dying'));          // crush the node…
   toast(`deleted "${a}" — ${r.facts||0} fact${r.facts===1?'':'s'} wiped`, true);
   await new Promise(res=>setTimeout(res,560));       // …then clear the space
@@ -511,56 +768,13 @@ function toast(msg, ok){
   setTimeout(()=>{ t.classList.remove('show');
     setTimeout(()=>t.remove(), 400); }, ok?2800:4500);
 }
-// node click → small popover: switch the session context, or just
-// focus the rail on that app's linkage neighborhood (no context switch)
-function pickApp(ev, a){
-  ev.stopPropagation();
-  const old = $('nmenu'); if(old) old.remove();
-  if(old && old.dataset.app===a) return;     // second click on same → close
-  const node = ev.currentTarget;
-  const m = document.createElement('div');
-  m.className = 'nmenu'; m.id = 'nmenu'; m.dataset.app = a;
-  const opts = [];
-  if(a!==focusApp)
-    opts.push(`<button onclick="event.stopPropagation();switchApp('${esc(a)}')">⇄ switch to ${esc(a)}</button>`);
-  opts.push(a!==railFocus
-    ? `<button onclick="event.stopPropagation();linkFocus('${esc(a)}')">⑂ show linkages</button>`
-    : `<button onclick="event.stopPropagation();linkFocus('')">✕ show all apps</button>`);
-  m.innerHTML = `<div class="nmenu-h">${esc(a)}${a===focusApp?' · session':''}</div>`
-    + opts.join('');
-  document.body.appendChild(m);
-  // fixed position beside the node — an in-node absolute menu gets
-  // clipped by the rail's own scroll container
-  const r = node.getBoundingClientRect();
-  m.style.left = (r.right + 6) + 'px';
-  m.style.top = Math.max(8,
-    Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
-}
-function switchApp(a){
-  focusApp = a; railFocus = a; newAppMode = false;
-  sessionStorage.setItem('gonna_app', a);
-  chat = []; teachLog = []; renderChat(); renderTeach();
-  loadAppNodes(); refreshStageBar();
-}
-function linkFocus(a){
-  railFocus = a;
-  renderAppNodes();
-}
-document.addEventListener('click', e=>{
-  const m = $('nmenu');
-  if(m && !m.contains(e.target) && !e.target.closest('.anode')) m.remove();
-});
-// the menu is fixed on body — scrolling the rail or resizing the
-// window would detach it from its node, so just close it
-document.addEventListener('scroll', ()=>$('nmenu')?.remove(), true);
-addEventListener('resize', ()=>$('nmenu')?.remove());
 function newApp(){
   if(!authToken){
     toast('sign in on the Teach tab to create an app', false);
-    show('feed'); return;
+    show('feed'); openChat('feed'); return;
   }
   modal('new application',
-    'the app appears on the rail right away — teach it from here.',
+    'the app appears on the map right away — teach it from here.',
     async name=>{
       const r = await fetch('/api/apps',{method:'POST',
         headers:{...authHeaders(),'Content-Type':'application/json'},
@@ -569,7 +783,7 @@ function newApp(){
       if(r.error){ toast('create failed: '+r.error, false); return; }
       adoptApp(r.app);
       chat=[]; teachLog=[{sys:`<b>${esc(r.app)}</b> created — teach me about it`}];
-      renderChat(); renderTeach(); show('feed');
+      renderChat(); renderTeach(); show('feed'); openChat('feed');
       loadAppNodes(); refreshStageBar();
     },
     {inputs:[{placeholder:'app name'},
@@ -621,8 +835,11 @@ function splitInf(t){
   if(inCode) (codeInf?inf:fact).push(code.join('\n'));   // unclosed fence
   return {fact:fact.join('\n').trim(), inf:inf.join('\n').trim()};
 }
-const THINK_WORDS = ['thinking','pondering','digging through my notes',
-  'checking the registry','piecing it together','almost there'];
+// ambient filler shown only until the first real agent event arrives —
+// deliberately non-committal: real tool calls stream in as → lines
+// and replace this, so the words never claim a specific action
+const THINK_WORDS = ['working','thinking it through','still going',
+  'on it','reading'];
 let thinkIdx = 0;
 setInterval(()=>{
   thinkIdx = (thinkIdx+1) % THINK_WORDS.length;
@@ -712,6 +929,7 @@ async function ask(){
      || (askRec && askRec.state==='recording')) return;
   askBusy = true;
   setBusy(ASK_LOCK, true);
+  busyApp = focusApp; setBusyNode(busyApp, true);
   $('q').value = '';
   chat.push({q: question, r: '…', steps: []}); renderChat();
   const m = chat[chat.length-1];
@@ -736,7 +954,8 @@ async function ask(){
   }
   clearTimeout(timer);
   askBusy = false;
-  setBusy(ASK_LOCK, false); $('q').focus();
+  setBusy(ASK_LOCK, false); setBusyNode(busyApp, false); busyApp='';
+  $('q').focus();
   renderChat();
 }
 function clearChat(){ chat=[]; renderChat(); }
@@ -756,7 +975,7 @@ async function transcribeToInput(blob, inputEl, statusEl, btn, btnLabel){
   }
   inputEl.value = (inputEl.value.trim() ? inputEl.value.trim()+' ' : '') + r.text;
   inputEl.focus();
-  statusEl.textContent = 'review the text, fix mishears, hit Send';
+  statusEl.textContent = 'review the text, fix mishears, hit Learn';
 }
 let askRec=null, askChunks=[];
 async function toggleAskRec(){
@@ -806,25 +1025,25 @@ async function checkPending(){
   const resp = await fetch('/api/feed/pending',{headers:authHeaders()})
     .catch(()=>null);
   if(resp && resp.status===401){           // token died with a restart
-    authToken=''; me='';
-    sessionStorage.removeItem('gonna_token');
-    sessionStorage.removeItem('gonna_user');
-    showAuth(); return;
+    dropAuth(); return;
   }
   const pends = resp ? await resp.json().catch(()=>[]) : [];
   for(const p of (Array.isArray(pends) ? pends : [])){
-    const label = p.ctx==='new' ? 'a new app' : p.ctx;
+    const ctx = p.ctx==='new' ? 'new' : (p.ctx || 'new');
+    const label = ctx==='new' ? 'a new app' : ctx;
     teachLog.push({sys:
       `you left ${p.count} fact${p.count>1?'s':''} staged for <b>${esc(label)}</b> — ` +
-      `<a href="#" onclick="resumePending('${esc(p.ctx)}');return false" style="color:var(--accent)">resume</a> · ` +
-      `<a href="#" onclick="rejectPending('${esc(p.ctx)}');return false" style="color:var(--accent)">discard</a>`});
+      `<a href="#" onclick="resumePending('${esc(ctx)}');return false" style="color:var(--accent)">resume</a> · ` +
+      `<a href="#" onclick="rejectPending('${esc(ctx)}');return false" style="color:var(--accent)">discard</a>`});
   }
   if(pends.length) renderTeach();
+  $('tab-feed').classList.toggle('dot', pends.length>0);   // staged work waiting
 }
 async function resumePending(ctx){
-  if(ctx==='new'){ newAppMode=true; focusApp=''; railFocus=''; sessionStorage.removeItem('gonna_app'); }
-  else { focusApp=ctx; railFocus=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
-  loadAppNodes(); refreshStageBar(); show('feed');
+  if(!ctx || ctx==='new' || ctx==='undefined' || ctx==='null'){
+    newAppMode=true; focusApp=''; mapCenter=''; sessionStorage.removeItem('gonna_app'); }
+  else { focusApp=ctx; mapCenter=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
+  loadAppNodes(); refreshStageBar(); show('feed'); openChat('feed');
 }
 async function rejectPending(ctx){
   const fd = new FormData();
@@ -834,13 +1053,18 @@ async function rejectPending(ctx){
   teachLog.push({sys:`discarded ${r.discarded||0} staged fact${r.discarded===1?'':'s'} for ${esc(ctx)}`});
   renderTeach(); refreshStageBar();
 }
-async function doLogout(){
-  await fetch('/api/auth/logout',{method:'POST',
-    headers:{'X-Gonna-Token':authToken}});
+// server rejected the token (restart wiped the in-memory store) —
+// clear local auth so the UI actually shows logged-out
+function dropAuth(){
   authToken=''; me='';
   sessionStorage.removeItem('gonna_token');
   sessionStorage.removeItem('gonna_user');
   setStageCount(0); showAuth();
+}
+async function doLogout(){
+  await fetch('/api/auth/logout',{method:'POST',
+    headers:{'X-Gonna-Token':authToken}});
+  dropAuth();
 }
 function authHeaders(){ return {'X-Gonna-Token': authToken}; }
 
@@ -873,6 +1097,7 @@ async function teach(){
   if(!label || (recorder && recorder.state==='recording')) return;
   teachBusy = true;
   setBusy(TEACH_LOCK, true);
+  busyApp = focusApp; setBusyNode(busyApp, true);
   $('tq').value=''; clearPend();
   teachLog.push({q: label, r: '…', steps: []}); renderTeach();
   const m = teachLog[teachLog.length-1];
@@ -881,9 +1106,13 @@ async function teach(){
   try{
     const resp = await fetch('/api/feed/stream',{method:'POST',
       headers:authHeaders(), signal: ctrl.signal, body:fd});
-    if(resp.status===401){ showAuth();
-      teachLog.push({sys:'sign in first — teaching needs a login'});
+    if(resp.status===401){
+      const had = !!authToken;
+      dropAuth();
+      teachLog.push({sys: had ? 'session expired — log in again'
+                              : 'sign in first — teaching needs a login'});
       teachBusy=false; setBusy(TEACH_LOCK, false);
+      setBusyNode(busyApp, false); busyApp='';
       renderTeach(); return; }
     await readSSE(resp, ev=>{
       if(ev.type==='answer'){
@@ -904,7 +1133,8 @@ async function teach(){
   }
   clearTimeout(timer);
   teachBusy = false;
-  setBusy(TEACH_LOCK, false); $('tq').focus();
+  setBusy(TEACH_LOCK, false); setBusyNode(busyApp, false); busyApp='';
+  $('tq').focus();
   renderTeach(); loadAppNodes();
 }
 
@@ -922,7 +1152,8 @@ function stageQuery(){
   return p;
 }
 function adoptApp(app){
-  focusApp = app; railFocus = app; newAppMode = false;
+  if(!app) return;
+  focusApp = app; mapCenter = app; newAppMode = false;
   sessionStorage.setItem('gonna_app', app);
 }
 function setStageCount(n){
@@ -989,21 +1220,38 @@ async function toggleRec(){
 }
 
 // ---- knowledge view ----
+let knowData = {};
 async function loadKnow(){
-  const k = await fetch('/api/knowledge').then(r=>r.json());
-  const names = Object.keys(k);
-  $('know-list').innerHTML = names.length ? names.map(app=>
-    `<h3>${esc(app)}</h3>` + Object.entries(k[app]).map(([cat,docs])=>
+  knowData = await fetch('/api/knowledge').then(r=>r.json());
+  const names = Object.keys(knowData);
+  $('know-apps').innerHTML = names.length ? names.map(a=>{
+    const n = Object.values(knowData[a]).reduce((s,v)=>s+v.length,0);
+    return `<div class="kapp" id="kapp-${esc(a)}" ` +
+      `onclick="pickKnow('${esc(a)}')"><b>${esc(a)}</b>` +
+      `<span class="small">${n} fact${n===1?'':'s'}</span></div>`;
+  }).join('') : '<div class="small">nothing recorded yet — ' +
+                 'teach me on the Teach tab</div>';
+  if(names.length) pickKnow(names[0]);
+  else $('know-list').innerHTML = '';
+}
+function pickKnow(a){
+  document.querySelectorAll('.kapp.sel')
+    .forEach(e=>e.classList.remove('sel'));
+  $('kapp-'+a)?.classList.add('sel');
+  const cats = knowData[a] || {};
+  $('know-list').innerHTML = `<h3>${esc(a)}</h3>` +
+    (Object.keys(cats).length ? Object.entries(cats).map(([cat,docs])=>
       `<div class="cat"><h4>${esc(cat)}</h4>` +
-      docs.map(d=>`<pre class="fact">${esc(JSON.stringify(d,null,1))}</pre>`).join('') +
+      docs.map(d=>`<pre class="fact">` +
+        `${esc(JSON.stringify(d,null,1))}</pre>`).join('') +
       `</div>`).join('')
-  ).join('') : 'nothing recorded yet — teach me on the Teach tab';
+    : '<div class="small">no facts recorded yet</div>');
 }
 
 function show(v){ ['ask','feed','know'].forEach(x=>{
   $('view-'+x).classList.toggle('hidden', x!==v);
   $('tab-'+x).classList.toggle('active', x===v); });
-  if(v==='know') loadKnow(); }
+  if(v==='know') loadKnow(); else renderMaps(); }
 
 // Enter (or Ctrl+Enter) sends; Shift+Enter is a newline
 $('q').addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); ask(); }});
