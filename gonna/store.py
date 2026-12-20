@@ -10,6 +10,7 @@ Code only stores and retrieves — it never interprets.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -94,6 +95,24 @@ class Store:
             " (lower(category) LIKE ? OR lower(data_json) LIKE ?)",
             (app, like, like)).fetchall()
         return [self._row(r) for r in rows]
+
+    def links(self) -> dict[str, list[str]]:
+        """Recorded relationships: app A's facts naming app B.
+        A mention is the only honest edge we can draw — the expert
+        said the name, we didn't infer it."""
+        apps = self.apps()
+        out = {a: [] for a in apps}
+        for a in apps:
+            blob = " ".join(
+                r[0] for r in self.db.execute(
+                    "SELECT data_json FROM facts WHERE app=?",
+                    (a,)).fetchall()).lower()
+            for b in apps:
+                if b != a and re.search(
+                        rf"(?<![a-z0-9]){re.escape(b)}"
+                        rf"(?![a-z0-9])", blob):
+                    out[a].append(b)
+        return out
 
     def delete_fact(self, fact_id: int) -> bool:
         cur = self.db.execute("DELETE FROM facts WHERE id=?",

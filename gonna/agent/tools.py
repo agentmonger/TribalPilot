@@ -14,18 +14,38 @@ from langchain_core.tools import tool
 from ..store import Store
 
 
+def next_staged_id(staged: list) -> str:
+    """sN ids must be unique within the buffer across requests —
+    tools are rebuilt per call, so derive from what exists."""
+    n = max([int(s["sid"][1:]) for s in staged
+             if s.get("sid", "").startswith("s")
+             and s["sid"][1:].isdigit()] + [0])
+    return f"s{n+1}"
+
+
 def _norm(app: str) -> str:
     # whisper/voice often yields "app 1" for "app1" — spaces carry
     # no meaning in app names here
     return re.sub(r"\s+", "", app).lower()
 
 
-def intake_tools(store: Store, source: str) -> list:
-    """Write-side tools for the expert-facing agent."""
+def intake_tools(store: Store, source: str,
+                 staged: list | None = None) -> list:
+    """Write-side tools for the expert-facing agent.
+
+    `staged` — when a list is passed, save_fact/delete_fact operate on
+    a review buffer (ids s1, s2…) instead of the real store; the API
+    commits the buffer when the expert hits Apply.
+    """
 
     _PLACEHOLDERS = {"app", "app_name", "appname", "name", "unknown",
                      "unknownapp", "unknown_app", "the_app", "myapp",
                      "application", "service", "it", "this_app"}
+
+    def _staged_rows(app: str = ""):
+        return [s for s in staged or ()
+                if not s.get("deleted")
+                and (not app or s["app"] == app)]
 
     @tool
     def save_fact(app: str, category: str, data: dict) -> str:
@@ -36,22 +56,37 @@ def intake_tools(store: Store, source: str) -> list:
         if name in _PLACEHOLDERS:
             return ("refused — that's a placeholder, not a real app "
                     "name; ask the expert which app they mean")
+        if staged is not None:
+            sid = next_staged_id(staged)
+            staged.append({"sid": sid, "app": name,
+                           "category": category.strip(),
+                           "data": data, "source": source})
+            return (f"staged {sid} under {name}/{category} — "
+                    "pending expert review")
         fid = store.save_fact(name, category.strip(), data, source)
         return f"saved fact #{fid} under {app}/{category}"
 
     @tool
     def get_facts(app: str, category: str = "") -> str:
         """Read recorded facts for an app, optionally one category.
-        Use to check what's already known before saving or asking."""
+        Use to check what's already known before saving or asking.
+        Staged (unapplied) facts show up with s-prefixed ids."""
         name = _norm(app)
         rows = store.facts(name, category or None)
+        out = ""
         if not rows and category:
             rows = store.facts(name)
             if rows:
-                return (f"no '{category}' category — here is "
-                        f"everything recorded for {name}:\n"
-                        + _dump(rows))
-        return _dump(rows)
+                out = (f"no '{category}' category — here is "
+                       f"everything recorded for {name}:\n")
+        out += _dump(rows) if rows else "nothing recorded"
+        pend = [s for s in _staged_rows(name)
+                if not category or s["category"] == category]
+        if pend:
+            out += "\n— staged (not yet applied) —\n" + _dump([
+                {"id": s["sid"], "category": s["category"],
+                 "data": s["data"]} for s in pend])
+        return out
 
     @tool
     def list_apps() -> str:
@@ -67,13 +102,25 @@ def intake_tools(store: Store, source: str) -> list:
         return fetch_text(url)[:12000]
 
     @tool
-    def delete_fact(fact_id: int) -> str:
-        """Delete a recorded fact by its id (shown in get_facts
-        output). Use when the expert corrects or retracts something,
-        or a fact is wrong/junk."""
-        return (f"deleted fact #{fact_id}"
-                if store.delete_fact(fact_id)
-                else f"no fact #{fact_id}")
+    def delete_fact(fact_id: str | int) -> str:
+        """Delete a fact — a staged id like `s3` (proposed but not
+        applied yet) or a recorded fact id like `17` (shown in
+        get_facts output). Use when the expert corrects or retracts
+        something, or a fact is wrong/junk."""
+        fid = str(fact_id).strip().lower()
+        if fid.startswith("s") and fid[1:].isdigit():
+            if staged is None:
+                return f"no staged fact {fid}"
+            for s in staged:
+                if s["sid"] == fid and not s.get("deleted"):
+                    s["deleted"] = True
+                    return f"dropped staged fact {fid}"
+            return f"no staged fact {fid}"
+        if fid.isdigit():
+            return (f"deleted fact #{fid}"
+                    if store.delete_fact(int(fid))
+                    else f"no fact #{fid}")
+        return "pass a fact id like `s3` (staged) or `17` (recorded)"
 
     return [save_fact, get_facts, list_apps, fetch_link, delete_fact]
 

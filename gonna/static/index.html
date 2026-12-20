@@ -21,16 +21,21 @@
           border-radius:10px; padding:16px 8px; display:flex; flex-direction:column;
           gap:6px; align-items:center; }
   .apps .small { text-align:center; }
-  .anode { cursor:pointer; text-align:center; width:100%; padding:2px 0; }
-  .anode:not(:last-child)::after { content:''; display:block; width:2px; height:10px;
-          background:#26314a; margin:4px auto 0; }
+  .anode { cursor:pointer; text-align:center; width:100%; padding:4px 0; }
   .adot { width:42px; height:42px; border-radius:50%; border:2px solid var(--accent);
           margin:0 auto 4px; display:flex; align-items:center; justify-content:center;
           font-weight:700; font-size:15px; color:var(--accent); background:#101823; }
   .anode.focus .adot { background:var(--accent); color:#08111f;
           box-shadow:0 0 10px rgba(78,161,255,.5); }
+  .anode.new .adot { border-style:dashed; color:var(--muted);
+          border-color:#3a4a66; }
+  .anode.new.focus .adot { border-color:var(--accent); border-style:solid; }
   .aname { font-size:12px; color:var(--muted); word-break:break-all; }
   .anode.focus .aname { color:var(--text); font-weight:600; }
+  .alinks { display:flex; gap:3px; flex-wrap:wrap; justify-content:center;
+            margin-top:2px; min-height:14px; }
+  .lchip { font-size:9px; line-height:1; padding:2px 5px; border-radius:8px;
+           background:#1a2537; color:var(--accent); border:1px solid #2c3a55; }
   .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
   input { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
           background:#101823; color:var(--text); font:inherit; }
@@ -46,6 +51,11 @@
   .tstep { overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
            font-family:ui-monospace,Consolas,monospace; font-size:12px; }
   .tstep:last-child { color:var(--ink); }
+  .stagebar { display:flex; gap:8px; align-items:center; margin-top:8px;
+              padding:8px 10px; border:1px dashed #3a4a66; border-radius:8px;
+              font-size:12px; color:var(--muted); }
+  .stagebar span { flex:1; }
+  .stagebar button { padding:4px 12px; font-size:12px; }
   .tdots i { width:6px; height:6px; border-radius:50%; background:var(--accent);
              animation:pulse 1.2s ease-in-out infinite; }
   .tdots i:nth-child(2) { animation-delay:.2s; }
@@ -116,6 +126,12 @@
       <button class="primary" onclick="teach()">Send</button>
     </div>
     <div class="small" id="tpend"></div>
+    <div id="stagebar" class="stagebar hidden">
+      <span id="stagecount"></span>
+      <button class="clear" onclick="reviewStaged()">review</button>
+      <button class="primary" onclick="applyStaged()">apply</button>
+      <button class="clear" onclick="discardStaged()">discard</button>
+    </div>
   </div>
   </div>
 </section>
@@ -136,28 +152,62 @@ let chat = [];
 
 // ---- app node rail ----
 let focusApp = sessionStorage.getItem('gonna_app') || '';
+let newAppMode = false;
+// deterministic identity: name → color + abbreviation
+function appHue(name){
+  let h = 0;
+  for(const c of name) h = (h*31 + c.charCodeAt(0)) % 360;
+  return h;
+}
+function appAbbr(name){
+  const m = name.match(/^([a-z]*?)(\d+)$/i);          // app1 → A1
+  if(m && m[1]) return (m[1][0] + m[2]).toUpperCase();
+  const parts = name.split(/[^a-z0-9]+/i).filter(Boolean);
+  return (parts.length > 1
+    ? parts.map(p=>p[0]).join('').slice(0,3)          // payment-svc → PS
+    : name.slice(0,2)).toUpperCase();
+}
 async function loadAppNodes(){
-  const apps = await fetch('/api/apps').then(r=>r.json()).catch(()=>[]);
+  const g = await fetch('/api/graph').then(r=>r.json())
+    .catch(()=>({apps:[],links:{}}));
+  const apps = g.apps || [], links = g.links || {};
   if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
   ['apps-ask','apps-feed'].forEach(id=>{
     if(!$(id)) return;
-    $(id).innerHTML = apps.length ? apps.map(a=>`
+    $(id).innerHTML = (apps.length ? apps.map(a=>{
+      const hue = appHue(a), linked = links[a] || [];
+      return `
       <div class="anode ${a===focusApp?'focus':''}" onclick="pickApp('${esc(a)}')">
-        <div class="adot">${esc(a[0].toUpperCase())}</div>
+        <div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>
         <div class="aname">${esc(a)}</div>
-      </div>`).join('')
-      : '<div class="small">no apps yet — teach me on the Teach tab</div>';
+        <div class="alinks">${linked.map(b=>
+          `<span class="lchip" title="facts mention ${esc(b)}">↔ ${esc(b)}</span>`).join('')}</div>
+      </div>`;
+    }).join('')
+      : '<div class="small">no apps yet — teach me on the Teach tab</div>')
+      + `<div class="anode new ${newAppMode?'focus':''}" onclick="newApp()"
+           title="teach a new application">
+         <div class="adot">+</div><div class="aname">new app</div></div>`;
   });
 }
 function pickApp(a){
   if(a===focusApp) return;                    // already selected — keep session
   if(!confirm(`switch to ${a}?`)) return;
-  focusApp = a; sessionStorage.setItem('gonna_app', a);
+  focusApp = a; newAppMode = false;
+  sessionStorage.setItem('gonna_app', a);
   chat = []; teachLog = []; renderChat(); renderTeach();   // new app = new context
-  loadAppNodes();
+  loadAppNodes(); refreshStageBar();
+}
+function newApp(){
+  if(newAppMode) return;
+  focusApp = ''; newAppMode = true;
+  sessionStorage.removeItem('gonna_app');
+  chat = []; teachLog = [{sys:'new app — start by telling me its name'}];
+  renderChat(); renderTeach();
+  show('feed');
+  loadAppNodes(); refreshStageBar();
 }
 
-function saveChat(){}
 function esc(s){ const d=document.createElement('div'); d.textContent=asText(s); return d.innerHTML; }
 // stale sessionStorage entries may hold whole response objects
 function asText(v){
@@ -195,7 +245,6 @@ function thinkingHtml(steps){
 // real agent events → readable step lines
 function evText(ev){
   if(ev.type==='step')   return ev.text;
-  if(ev.type==='heard')  return `heard: "${ev.text}"`;
   if(ev.type==='tool')   return `→ ${ev.name}(${JSON.stringify(ev.args).slice(0,90)})`;
   if(ev.type==='result') return `← ${ev.name}: ${ev.preview}`;
   return '';
@@ -250,9 +299,9 @@ async function ask(){
       renderChat();
     });
   }catch(e){ m.r = 'connection error: '+e; renderChat(); }
-  saveChat(); renderChat();
+  renderChat();
 }
-function clearChat(){ chat=[]; saveChat(); renderChat(); }
+function clearChat(){ chat=[]; renderChat(); }
 
 // ---- voice (both tabs): record → transcribe → editable input ----
 async function transcribeToInput(blob, inputEl, statusEl, btn, btnLabel){
@@ -293,11 +342,11 @@ let teachLog = [];
 let pendFile = null;
 let recorder = null, chunks = [];
 
-function saveTeach(){}
+
 function renderTeach(){
   $('tchat').innerHTML = teachLog.map(m => m.q !== undefined
     ? renderMsg(m)
-    : `<div class="sys">${esc(m.sys)}</div>`).join('');
+    : `<div class="sys">${m.sys}</div>`).join('');   // sys msgs are ours
   $('tchat').scrollTop = $('tchat').scrollHeight;
 }
 
@@ -310,19 +359,78 @@ async function teach(){
   if(pendFile){ fd.append('file', pendFile); label = (label?label+' ':'')+`📎 ${pendFile.name}`; }
   fd.append('session_id', sessionId);
   if(focusApp) fd.append('app_hint', focusApp);
+  if(newAppMode) fd.append('new_app', '1');
   if(!label) return;
   $('tq').value=''; pendFile=null; $('tfile').value=''; $('tpend').textContent='';
-  teachLog.push({q: label, r: '…', steps: []}); saveTeach(); renderTeach();
+  teachLog.push({q: label, r: '…', steps: []}); renderTeach();
   const m = teachLog[teachLog.length-1];
   try{
     const resp = await fetch('/api/feed/stream',{method:'POST', body:fd});
     await readSSE(resp, ev=>{
-      if(ev.type==='answer'){ m.r = ev.text||'(no reply)'; m.tools = ev.tools_used; }
+      if(ev.type==='answer'){
+        m.r = ev.text||'(no reply)'; m.tools = ev.tools_used;
+        if(ev.staged !== undefined) setStageCount(ev.staged);
+        // a brand-new app's first applied fact → adopt it as the focus
+        const app = (ev.saved||[]).map(s=>s.app).find(Boolean);
+        if(newAppMode && app) adoptApp(app);
+      }
       else { m.steps.push(evText(ev)); m.steps = m.steps.slice(-8); }
       renderTeach();
     });
   }catch(e){ m.r = 'connection error: '+e; renderTeach(); }
-  saveTeach(); renderTeach(); loadAppNodes();
+  renderTeach(); loadAppNodes();
+}
+
+// ---- staged facts: review / apply / discard ----
+function stageParams(){
+  const fd = new FormData();
+  fd.append('session_id', sessionId);
+  if(newAppMode) fd.append('new_app', '1');
+  else if(focusApp) fd.append('app_hint', focusApp);
+  return fd;
+}
+function stageQuery(){
+  const p = new URLSearchParams({session_id: sessionId});
+  if(newAppMode) p.set('new_app','1'); else if(focusApp) p.set('app_hint', focusApp);
+  return p;
+}
+function adoptApp(app){
+  focusApp = app; newAppMode = false;
+  sessionStorage.setItem('gonna_app', app);
+}
+function setStageCount(n){
+  $('stagebar').classList.toggle('hidden', !n);
+  $('stagecount').textContent = n ? `${n} fact${n>1?'s':''} staged — not in the registry yet` : '';
+}
+async function refreshStageBar(){
+  const items = await fetch('/api/feed/staged?'+stageQuery())
+    .then(r=>r.json()).catch(()=>[]);
+  setStageCount(items.length);
+}
+async function reviewStaged(){
+  const items = await fetch('/api/feed/staged?'+stageQuery())
+    .then(r=>r.json()).catch(()=>[]);
+  const body = items.length
+    ? items.map(s=>`<div class="tstep">#${esc(s.sid)} [${esc(s.category)}] ${esc(s.app)} — ${esc(JSON.stringify(s.data)).slice(0,160)}</div>`).join('')
+    : '<div class="tstep">nothing staged</div>';
+  teachLog.push({sys:`staged facts:<div class="tsteps" style="margin-top:4px">${body}</div>`});
+  renderTeach();
+}
+async function applyStaged(){
+  const r = await fetch('/api/feed/apply',{method:'POST', body:stageParams()})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error){ teachLog.push({sys:'apply failed: '+r.error}); renderTeach(); return; }
+  teachLog.push({sys:`✓ applied ${r.applied} fact${r.applied===1?'':'s'} to the registry`});
+  const app = (r.saved||[]).map(s=>s.app).find(Boolean);
+  if(newAppMode && app) adoptApp(app);
+  setStageCount(0); renderTeach(); loadAppNodes();
+}
+async function discardStaged(){
+  const r = await fetch('/api/feed/discard',{method:'POST', body:stageParams()})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  teachLog.push({sys: r.error ? 'discard failed: '+r.error
+                 : `discarded ${r.discarded||0} staged fact${r.discarded===1?'':'s'}`});
+  setStageCount(0); renderTeach();
 }
 $('tfile').addEventListener('change', ()=>{
   pendFile = $('tfile').files[0] || null;
@@ -363,6 +471,7 @@ $('tq').addEventListener('keydown', e=>{ if(e.key==='Enter') teach(); });
 renderChat();
 renderTeach();
 loadAppNodes();
+refreshStageBar();
 </script>
 </body>
 </html>

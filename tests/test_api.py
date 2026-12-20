@@ -14,6 +14,10 @@ def test_endpoints(tmp_path, monkeypatch):
     r = c.post("/api/ask", json={"question": "what is app1"})
     assert r.status_code == 200 and "answer" in r.json()
 
+    # staged facts stay out of the registry until Apply
+    assert "unattributed" not in c.get("/api/apps").json()
+    r = c.post("/api/feed/apply", data={})
+    assert r.json()["applied"] >= 1
     assert "unattributed" in c.get("/api/apps").json()
     k = c.get("/api/knowledge").json()
     assert "unattributed" in k and "notes" in k["unattributed"]
