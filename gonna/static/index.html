@@ -148,6 +148,14 @@
           padding:3px; cursor:pointer; flex:none; display:inline-flex; }
   .copy:hover { color:var(--accent); }
   .chatbar { display:flex; gap:10px; margin-top:10px; }
+  .twrap { flex:1; display:flex; flex-direction:column; gap:6px; }
+  .attachchip { display:inline-flex; align-items:center; gap:6px;
+          align-self:flex-start; background:#16202f;
+          border:1px solid var(--accent); color:var(--accent);
+          border-radius:6px; padding:3px 8px; font-size:12px; }
+  .attachchip button { background:none; border:none; color:var(--muted);
+          cursor:pointer; font-size:13px; padding:0 2px; }
+  .attachchip button:hover { color:var(--bad); }
   .chatbar input, .chatbar textarea { flex:1; }
   .chatbar textarea { resize:vertical; min-height:38px; max-height:200px;
           font-family:inherit; line-height:1.4; }
@@ -228,19 +236,22 @@
     <div class="ctxbar" id="ctx-feed"></div>
     <div id="tchat"></div>
     <div class="chatbar">
-      <textarea id="tq" rows="2" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL"></textarea>
+      <div class="twrap">
+        <div id="tpend" class="attachchip hidden"></div>
+        <textarea id="tq" rows="2" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL"></textarea>
+      </div>
       <input id="tfile" type="file" class="hidden">
       <button class="clear" title="attach file" id="tattach-btn" onclick="$('tfile').click()">📎</button>
       <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg></button>
       <button class="primary" id="send-btn" title="Enter sends · Shift+Enter for a new line" onclick="teach()">Send</button>
     </div>
-    <div class="small" id="tpend"></div>
     <div id="stagebar" class="stagebar hidden">
       <span id="stagecount"></span>
       <button class="clear" onclick="reviewStaged()">review</button>
       <button class="primary" onclick="applyStaged()">apply</button>
       <button class="clear" onclick="discardStaged()">discard</button>
     </div>
+    <div class="small" id="trec-status" style="margin-top:6px"></div>
   </div>
   </div>
 </section>
@@ -862,7 +873,7 @@ async function teach(){
   if(!label || (recorder && recorder.state==='recording')) return;
   teachBusy = true;
   setBusy(TEACH_LOCK, true);
-  $('tq').value=''; pendFile=null; $('tfile').value=''; $('tpend').textContent='';
+  $('tq').value=''; clearPend();
   teachLog.push({q: label, r: '…', steps: []}); renderTeach();
   const m = teachLog[teachLog.length-1];
   const ctrl = new AbortController();
@@ -951,9 +962,17 @@ async function discardStaged(){
                  : `discarded ${r.discarded||0} staged fact${r.discarded===1?'':'s'}`});
   setStageCount(0); renderTeach();
 }
+function showPend(){
+  const e = $('tpend');
+  if(pendFile){
+    e.innerHTML = `📎 ${esc(pendFile.name)} <button title="remove attachment" onclick="clearPend()">×</button>`;
+    e.classList.remove('hidden');
+  } else { e.innerHTML=''; e.classList.add('hidden'); }
+}
+function clearPend(){ pendFile = null; $('tfile').value=''; showPend(); }
 $('tfile').addEventListener('change', ()=>{
   pendFile = $('tfile').files[0] || null;
-  $('tpend').textContent = pendFile ? `attached: ${pendFile.name}` : '';
+  showPend();
 });
 async function toggleRec(){
   if(recorder && recorder.state==='recording'){ recorder.stop(); return; }
@@ -963,7 +982,7 @@ async function toggleRec(){
   recorder.onstop = ()=>{
     stream.getTracks().forEach(t=>t.stop());
     transcribeToInput(new Blob(chunks,{type:'audio/webm'}),
-                      $('tq'), $('tpend'), $('rec-btn'), MIC_SVG);
+                      $('tq'), $('trec-status'), $('rec-btn'), MIC_SVG);
   };
   recorder.start(); $('rec-btn').innerHTML = STOP_SVG;
   $('rec-btn').classList.add('rec');
