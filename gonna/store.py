@@ -10,6 +10,7 @@ Code only stores and retrieves — it never interprets.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -69,6 +70,11 @@ class Store:
             self.db.execute(
                 "ALTER TABLE users ADD COLUMN confirm_token TEXT")
             self.db.commit()
+        # categories are matched case-sensitively in queries — older
+        # rows may carry "Commands" vs "commands"; fold them together
+        self.db.execute(
+            "UPDATE facts SET category = lower(category)")
+        self.db.commit()
 
     # ---- apps ----
     def add_app(self, name: str, meta: dict | None = None) -> None:
@@ -97,7 +103,8 @@ class Store:
         cur = self.db.execute(
             "INSERT INTO facts(app, category, data_json, source,"
             " created_at) VALUES(?,?,?,?,?)",
-            (app, category, json.dumps(data), source, _now()))
+            (app, category.strip().lower(), json.dumps(data),
+             source, _now()))
         self.db.commit()
         return cur.lastrowid
 
@@ -220,9 +227,9 @@ class Store:
         if not r:
             return "bad"
         salt, h = r["pass_hash"].split("$")
-        ok = hashlib.pbkdf2_hmac(
+        ok = hmac.compare_digest(hashlib.pbkdf2_hmac(
             "sha256", password.encode(), salt.encode(),
-            60000).hex() == h
+            60000).hex(), h)
         if not ok:
             return "bad"
         return "ok" if r["confirmed"] else "unconfirmed"

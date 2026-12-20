@@ -62,3 +62,21 @@ prompts point users at the rail.
   buffers live in the `staged` table keyed by user+context.
 - Honesty guards: zero-tool answers are re-run; code spans not
   verbatim in the registry are relabeled `inferred:`.
+
+## Demo recording
+
+```sh
+python scripts/record_demo.py   # playwright take → demo-take/*.webm
+python scripts/finish_demo.py   # trim cuts + SAPI narration → docs/demo.mp4
+```
+
+Captions bottom-bar + amber pulses highlight elements; LLM waits are
+bracketed as dead-time cuts; narration timestamps shift accordingly.
+The take teaches a `cart-svc` app then deletes it via the API —
+registry stays clean.
+
+## Backlog
+
+`docs/jira-backlog.csv` — Jira-importable (Admin → System → External
+import): done work as closed stories, `docs/ROADMAP.md` items as
+open tasks.

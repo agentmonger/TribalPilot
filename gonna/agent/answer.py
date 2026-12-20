@@ -56,6 +56,17 @@ def _flag_invented(answer: str, store: Store) -> str:
     return "".join(segs)
 
 
+def _system(store: Store, focus: str | None) -> tuple[list, str]:
+    """Tools + system prompt for the answer agent."""
+    tools = answer_tools(store)
+    system = ANSWER + "\nYour tools:\n" + describe_tools(tools)
+    if focus:
+        system += (f"\nThe user's current focus app is \"{focus}\" — "
+                   "resolve vague references (\"it\", \"the app\") to it "
+                   "unless they name a different app.")
+    return tools, system
+
+
 def ask(question: str, store: Store, llm,
         history: list | None = None,
         focus: str | None = None) -> dict:
@@ -67,12 +78,7 @@ def ask(question: str, store: Store, llm,
                           + json.dumps(facts, indent=2)[:3000]
                           + "\n```",
                 "tools_used": [], "offline": True}
-    tools = answer_tools(store)
-    system = ANSWER + "\nYour tools:\n" + describe_tools(tools)
-    if focus:
-        system += (f"\nThe user's current focus app is \"{focus}\" — "
-                   "resolve vague references (\"it\", \"the app\") to it "
-                   "unless they name a different app.")
+    tools, system = _system(store, focus)
     out = graph.run(question, system, llm, tools, history=history)
     if not out["tools_used"]:
         # honesty guard: a factual answer with zero tool calls is a
@@ -97,12 +103,7 @@ def ask_stream(question: str, store: Store, llm,
                        + json.dumps(facts, indent=2)[:3000] + "\n```",
                "tools_used": [], "offline": True}
         return
-    tools = answer_tools(store)
-    system = ANSWER + "\nYour tools:\n" + describe_tools(tools)
-    if focus:
-        system += (f"\nThe user's current focus app is \"{focus}\" — "
-                   "resolve vague references (\"it\", \"the app\") to it "
-                   "unless they name a different app.")
+    tools, system = _system(store, focus)
     used, final = [], None
     for ev in graph.stream(question, system, llm, tools,
                            history=history):

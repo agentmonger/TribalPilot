@@ -46,3 +46,16 @@ directly (dev mode). Logins are blocked until confirmed.
 pip install -e ".[dev]"
 python -m pytest          # never touches Ollama
 ```
+
+## Demo + roadmap
+
+`docs/demo.mp4` — narrated walkthrough (teach → apply → ask →
+labeled inference). Re-record it with the container up:
+
+```sh
+python scripts/record_demo.py   # playwright take → demo-take/
+python scripts/finish_demo.py   # trim + TTS narration → docs/demo.mp4
+```
+
+`docs/ROADMAP.md` lists proposed improvements; `docs/jira-backlog.csv`
+is the same backlog in Jira-importable form.

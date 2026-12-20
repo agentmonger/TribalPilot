@@ -99,6 +99,28 @@ def test_flag_invented(store):
     assert "inferred" not in out
 
 
+def test_embedded_call_edge_shapes():
+    # tool_input / arguments shapes are accepted
+    assert embedded_call(
+        '{"tool":"list_apps","tool_input":{}}'
+    ) == [("list_apps", {})]
+    assert embedded_call(
+        '{"name":"get_facts","arguments":{"app":"a"}}'
+    ) == [("get_facts", {"app": "a"})]
+    # json without name+dict-args is not a call; junk ignored
+    assert embedded_call('{"name":"x","parameters":"notdict"}') == []
+    assert embedded_call('[1,2,3] {"a":1}') == []
+    assert embedded_call("") == []
+
+
+def test_fetch_scheme_guard():
+    # file:// would leak local files into the registry
+    from gonna.learn.fetch import fetch_text
+    assert "http" in fetch_text("file:///etc/passwd")
+    assert "http" in fetch_text("ftp://x/y")
+    assert "http" in fetch_text("not a url")
+
+
 def test_answer_nudge_when_no_tools(store):
     # first reply freelances with zero tool calls → nudged re-run
     store.save_fact("app1", "description", {"text": "order svc"},

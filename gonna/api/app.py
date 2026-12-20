@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import re
 import secrets
-import shutil
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -44,6 +43,7 @@ def _llm():
 # per-session chat memory — user turns + final agent answers only
 # (tool chatter is dropped to keep context small); last 20 turns
 _SESSIONS: dict[str, list] = {}
+_MAX_SESSIONS = 500        # bound memory on long-running instances
 
 def _history(sid: str) -> list:
     return _SESSIONS.setdefault(sid or "default", [])
@@ -72,6 +72,7 @@ def _sync_staged(store: Store, user: str, ctx: str, buf: list) -> None:
 # ---- expert auth: teaching writes the registry, so it needs a login.
 # In-memory tokens for now — restart = re-login. Ask stays open.
 _TOKENS: dict[str, str] = {}
+_MAX_TOKENS = 1000
 
 
 def _user(token: str | None) -> str:
@@ -135,6 +136,8 @@ def login(req: AuthRequest):
     if status != "ok":
         return {"error": "wrong email or password"}
     token = secrets.token_hex(16)
+    if len(_TOKENS) >= _MAX_TOKENS:
+        _TOKENS.pop(next(iter(_TOKENS)), None)
     _TOKENS[token] = name
     return {"token": token, "user": name}
 
@@ -146,6 +149,8 @@ def demo():
     if store.check_user("demo", "demo") != "ok":
         store.create_user("demo", "demo")     # no token → pre-confirmed
     token = secrets.token_hex(16)
+    if len(_TOKENS) >= _MAX_TOKENS:
+        _TOKENS.pop(next(iter(_TOKENS)), None)
     _TOKENS[token] = "demo"
     return {"token": token, "user": "demo"}
 
@@ -158,6 +163,8 @@ def logout(x_gonna_token: str | None = Header(None)):
 
 def _remember(sid: str, question: str, answer: str):
     from langchain_core.messages import AIMessage, HumanMessage
+    if len(_SESSIONS) >= _MAX_SESSIONS:        # evict oldest first
+        _SESSIONS.pop(next(iter(_SESSIONS)), None)
     h = _history(sid)
     h += [HumanMessage(question), AIMessage(answer)]
     _SESSIONS[sid or "default"] = h[-20:]
@@ -178,8 +185,11 @@ def _sse(gen):
     def events():
         for ev in gen:
             yield f"data: {json.dumps(ev, default=str)}\n\n"
-    return StreamingResponse(events(),
-                             media_type="text/event-stream")
+    # no-cache + no proxy buffering or SSE stalls behind nginx/docker
+    return StreamingResponse(
+        events(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache",
+                 "X-Accel-Buffering": "no"})
 
 
 class AppRequest(BaseModel):
@@ -229,19 +239,58 @@ def ask_stream(req: AskRequest):
     return _sse(gen())
 
 
+_MAX_UPLOAD = 25 * 1024 * 1024     # 25 MB — audio clips + docs
+
+
+def _save_upload(up: UploadFile) -> Path | None:
+    """Stream an upload to UPLOADS_DIR under a sanitized name,
+    capped at _MAX_UPLOAD. Returns None when over the cap."""
+    UPLOADS_DIR.mkdir(exist_ok=True)
+    dest = UPLOADS_DIR / Path(up.filename or "upload.bin").name
+    size = 0
+    with dest.open("wb") as f:
+        while chunk := up.file.read(1 << 20):
+            size += len(chunk)
+            if size > _MAX_UPLOAD:
+                dest.unlink(missing_ok=True)
+                return None
+            f.write(chunk)
+    return dest
+
+
 @app.post("/api/transcribe")
 async def transcribe_audio(audio: UploadFile = File(...)):
     """Audio → text only. The UI puts the transcript in the input
     box so the user can fix mishears before sending."""
-    UPLOADS_DIR.mkdir(exist_ok=True)
-    dest = UPLOADS_DIR / Path(audio.filename or "t.webm").name
-    with dest.open("wb") as f:
-        shutil.copyfileobj(audio.file, f)
+    dest = _save_upload(audio)
+    if dest is None:
+        return {"error": "audio too large (25 MB cap)"}
     try:
         from ..learn.transcribe import transcribe
         return {"text": transcribe(dest)}
     except Exception as e:                              # noqa: BLE001
         return {"error": f"couldn't transcribe audio: {e}"}
+
+
+def _feed_parts(notes: str, link: str,
+                file: UploadFile | None) -> tuple[list, str | None]:
+    """notes/link/file → [(text, source)]. Returns ([], err) on
+    empty input or an oversized file."""
+    parts = []
+    if notes.strip():
+        parts.append((notes, "expert"))
+    if link.strip():
+        parts.append((f"Expert shared this link — fetch and learn "
+                      f"it: {link}", "link"))
+    if file and file.filename:
+        dest = _save_upload(file)
+        if dest is None:
+            return [], "file too large (25 MB cap)"
+        text = dest.read_text(errors="replace")[:20000]
+        parts.append((f"[file: {file.filename}]\n{text}", "file"))
+    if not parts:
+        return [], "nothing to learn from"
+    return parts, None
 
 
 @app.post("/api/feed")
@@ -254,21 +303,9 @@ async def feed(notes: str = Form(""),
                x_gonna_token: str | None = Header(None)):
     user = _user(x_gonna_token)
     from ..agent.intake import feed as run
-    parts = []
-    if notes.strip():
-        parts.append((notes, "expert"))
-    if link.strip():
-        parts.append((f"Expert shared this link — fetch and learn "
-                      f"it: {link}", "link"))
-    if file and file.filename:
-        UPLOADS_DIR.mkdir(exist_ok=True)
-        dest = UPLOADS_DIR / Path(file.filename).name
-        with dest.open("wb") as f:
-            shutil.copyfileobj(file.file, f)
-        text = dest.read_text(errors="replace")[:20000]
-        parts.append((f"[file: {file.filename}]\n{text}", "file"))
-    if not parts:
-        return {"error": "nothing to learn from"}
+    parts, err = _feed_parts(notes, link, file)
+    if err:
+        return {"error": err}
     store = _ctx()
     llm = _llm()
     ctx = _staged_ctx(new_app, app_hint)
@@ -305,19 +342,7 @@ async def feed_stream(notes: str = Form(""),
     hint = ("NEW app the expert is starting — do NOT attach facts "
             "to any existing app; ask for its name if they haven't "
             "given it") if new_app else app_hint
-    parts = []
-    if notes.strip():
-        parts.append((notes, "expert"))
-    if link.strip():
-        parts.append((f"Expert shared this link — fetch and learn "
-                      f"it: {link}", "link"))
-    if file and file.filename:
-        UPLOADS_DIR.mkdir(exist_ok=True)
-        dest = UPLOADS_DIR / Path(file.filename).name
-        with dest.open("wb") as f:
-            shutil.copyfileobj(file.file, f)
-        text = dest.read_text(errors="replace")[:20000]
-        parts.append((f"[file: {file.filename}]\n{text}", "file"))
+    parts, feed_err = _feed_parts(notes, link, file)
 
     def gen():
         store = _ctx()
@@ -326,7 +351,8 @@ async def feed_stream(notes: str = Form(""),
         sid = f"teach:{user}:{session_id}:{ctx}"
         buf = _load_staged(store, user, ctx)
         if not parts:
-            yield {"type": "answer", "text": "nothing to learn from"}
+            yield {"type": "answer",
+                   "text": feed_err or "nothing to learn from"}
             return
         for text, source in parts:
             if not text.strip():

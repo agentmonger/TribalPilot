@@ -73,6 +73,9 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
     user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
             + f"\n\n{text[:12000]}")
+    # snapshot before the agent runs so `saved` reports only new ids
+    before = ({r["id"] for a in store.apps() for r in store.facts(a)}
+              if staged is None else set())
     final = None
     for ev in graph.stream(user, system, llm, tools,
                            history=history):
@@ -85,8 +88,6 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
         final["staged"] = sum(1 for s in staged
                               if not s.get("deleted"))
     else:
-        before = {r["id"] for a in store.apps()
-                  for r in store.facts(a)}
         final["saved"] = [{"id": r["id"], "app": r["app"],
                            "category": r["category"]}
                           for a in store.apps()

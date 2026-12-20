@@ -27,6 +27,9 @@ def kind_of(url: str) -> str:
 
 
 def fetch_text(url: str) -> str:
+    # http(s) only — file:// would read local files into the registry
+    if not re.match(r"^https?://", url.strip(), re.I):
+        return "only http(s) links can be fetched"
     if kind_of(url) == "repo":
         return _fetch_repo(url)
     req = urllib.request.Request(
