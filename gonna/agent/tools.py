@@ -1,0 +1,154 @@
+"""Tools — the only way agents touch the world.
+
+Intake tools write to the store; answer tools only read. Each is a
+thin LangChain @tool bound to a Store instance — the reasoning stays
+in the model, the mechanics stay here.
+"""
+
+from __future__ import annotations
+
+import re
+
+from langchain_core.tools import tool
+
+from ..store import Store
+
+
+def _norm(app: str) -> str:
+    # whisper/voice often yields "app 1" for "app1" — spaces carry
+    # no meaning in app names here
+    return re.sub(r"\s+", "", app).lower()
+
+
+def intake_tools(store: Store, source: str) -> list:
+    """Write-side tools for the expert-facing agent."""
+
+    _PLACEHOLDERS = {"app", "app_name", "appname", "name", "unknown",
+                     "unknownapp", "unknown_app", "the_app", "myapp",
+                     "application", "service", "it", "this_app"}
+
+    @tool
+    def save_fact(app: str, category: str, data: dict) -> str:
+        """Save one fact about an app. `app` is the app name,
+        `category` any label (description/commands/location/...),
+        `data` a JSON object shaped however fits the fact."""
+        name = _norm(app)
+        if name in _PLACEHOLDERS:
+            return ("refused — that's a placeholder, not a real app "
+                    "name; ask the expert which app they mean")
+        fid = store.save_fact(name, category.strip(), data, source)
+        return f"saved fact #{fid} under {app}/{category}"
+
+    @tool
+    def get_facts(app: str, category: str = "") -> str:
+        """Read recorded facts for an app, optionally one category.
+        Use to check what's already known before saving or asking."""
+        name = _norm(app)
+        rows = store.facts(name, category or None)
+        if not rows and category:
+            rows = store.facts(name)
+            if rows:
+                return (f"no '{category}' category — here is "
+                        f"everything recorded for {name}:\n"
+                        + _dump(rows))
+        return _dump(rows)
+
+    @tool
+    def list_apps() -> str:
+        """List every app currently known."""
+        names = store.apps()
+        return ", ".join(names) if names else "no apps recorded yet"
+
+    @tool
+    def fetch_link(url: str) -> str:
+        """Fetch a documentation/Confluence/Jira/repo URL and return
+        its text content for learning."""
+        from ..learn.fetch import fetch_text
+        return fetch_text(url)[:12000]
+
+    @tool
+    def delete_fact(fact_id: int) -> str:
+        """Delete a recorded fact by its id (shown in get_facts
+        output). Use when the expert corrects or retracts something,
+        or a fact is wrong/junk."""
+        return (f"deleted fact #{fact_id}"
+                if store.delete_fact(fact_id)
+                else f"no fact #{fact_id}")
+
+    return [save_fact, get_facts, list_apps, fetch_link, delete_fact]
+
+
+def answer_tools(store: Store) -> list:
+    """Read-side tools for the user-facing agent."""
+
+    @tool
+    def list_apps() -> str:
+        """List every app currently known."""
+        names = store.apps()
+        return ", ".join(names) if names else "no apps recorded yet"
+
+    @tool
+    def get_facts(app: str, category: str = "") -> str:
+        """Read recorded facts for an app, optionally one category.
+        Call without a category when unsure which one applies."""
+        name = _norm(app)
+        rows = store.facts(name, category or None)
+        if not rows and category:
+            rows = store.facts(name)
+            if rows:
+                return (f"no '{category}' category — here is "
+                        f"everything recorded for {name}:\n"
+                        + _dump(rows))
+        return _dump(rows)
+
+    @tool
+    def search_facts(app: str, query: str) -> str:
+        """Search an app's facts by keyword — matches categories
+        and content."""
+        name = _norm(app)
+        rows = store.search(name, query)
+        if not rows:  # multi-word query: retry per term, union hits
+            seen = {}
+            for term in re.findall(r"[a-z0-9_]+", query.lower()):
+                if len(term) >= 3:
+                    for r in store.search(name, term):
+                        seen[r["id"]] = r
+            rows = list(seen.values())
+        return _dump(rows)
+
+    @tool
+    def get_commands(app: str) -> str:
+        """Facts in the 'commands' category — runnable commands the
+        expert recorded for this app."""
+        rows = store.facts(_norm(app), "commands")
+        return _dump(rows)
+
+    return [list_apps, get_facts, search_facts, get_commands]
+
+
+def describe_tools(tools: list) -> str:
+    return "\n".join(f"- {t.name}: {t.description}" for t in tools)
+
+
+def _render(data) -> str:
+    """Flatten arbitrary fact JSON into a readable line — a small
+    model quotes literals from this far more reliably than it can
+    pick them out of a nested JSON dump."""
+    if isinstance(data, dict):
+        if set(data) == {"text"}:
+            return str(data["text"])
+        if "items" in data and isinstance(data["items"], list):
+            return "; ".join(_render(i) for i in data["items"])
+        return "{ " + ", ".join(f"{k}: {_render(v)}"
+                                for k, v in data.items()) + " }"
+    if isinstance(data, list):
+        return "; ".join(_render(i) for i in data)
+    return str(data)
+
+
+def _dump(rows: list[dict]) -> str:
+    if not rows:
+        return "nothing recorded"
+    lines = [f"#{r['id']} [{r['category']}] {_render(r['data'])}"
+             for r in rows]
+    return "\n".join(lines)[:8000]

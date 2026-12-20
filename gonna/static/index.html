@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gonna — agentic ops assistant</title>
+<style>
+  :root { --bg:#0f1419; --panel:#1a2230; --text:#dbe4ee; --muted:#7d8aa0;
+          --accent:#4ea1ff; --ok:#3fb96b; --warn:#e0a33e; --bad:#e05c5c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 24px; border-bottom:1px solid #26314a; display:flex; gap:16px; align-items:baseline; }
+  header h1 { font-size:18px; margin:0; color:var(--accent); }
+  nav button { background:none; border:none; color:var(--muted); font-size:14px;
+               padding:8px 12px; cursor:pointer; border-bottom:2px solid transparent; }
+  nav button.active { color:var(--text); border-bottom-color:var(--accent); }
+  main { max-width:1100px; margin:24px auto; padding:0 16px; }
+  .appview { display:flex; gap:14px; align-items:flex-start; }
+  .appview .panel { flex:1; min-width:0; }
+  .apps { width:150px; flex:none; background:var(--panel); border:1px solid #26314a;
+          border-radius:10px; padding:16px 8px; display:flex; flex-direction:column;
+          gap:6px; align-items:center; }
+  .apps .small { text-align:center; }
+  .anode { cursor:pointer; text-align:center; width:100%; padding:2px 0; }
+  .anode:not(:last-child)::after { content:''; display:block; width:2px; height:10px;
+          background:#26314a; margin:4px auto 0; }
+  .adot { width:42px; height:42px; border-radius:50%; border:2px solid var(--accent);
+          margin:0 auto 4px; display:flex; align-items:center; justify-content:center;
+          font-weight:700; font-size:15px; color:var(--accent); background:#101823; }
+  .anode.focus .adot { background:var(--accent); color:#08111f;
+          box-shadow:0 0 10px rgba(78,161,255,.5); }
+  .aname { font-size:12px; color:var(--muted); word-break:break-all; }
+  .anode.focus .aname { color:var(--text); font-weight:600; }
+  .panel { background:var(--panel); border:1px solid #26314a; border-radius:10px; padding:16px; margin-bottom:16px; }
+  input { width:100%; padding:9px 10px; border-radius:6px; border:1px solid #2c3a55;
+          background:#101823; color:var(--text); font:inherit; }
+  #chat,#tchat { max-height:64vh; overflow-y:auto; padding-right:4px; }
+  .q-bubble { margin:10px 0 6px; margin-left:12%; padding:9px 12px; background:#233050;
+              border-radius:10px 10px 2px 10px; white-space:pre-wrap; }
+  .ans { margin:6px 0 16px; margin-right:8%; white-space:pre-wrap; }
+  .sys { color:var(--muted); font-size:13px; margin:8px 0 14px; }
+  .thinking { display:flex; align-items:flex-start; gap:9px; color:var(--muted);
+              font-size:13px; margin:6px 0 16px; }
+  .tdots { display:inline-flex; gap:4px; padding-top:5px; }
+  .tsteps { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .tstep { overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+           font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .tstep:last-child { color:var(--ink); }
+  .tdots i { width:6px; height:6px; border-radius:50%; background:var(--accent);
+             animation:pulse 1.2s ease-in-out infinite; }
+  .tdots i:nth-child(2) { animation-delay:.2s; }
+  .tdots i:nth-child(3) { animation-delay:.4s; }
+  @keyframes pulse { 0%,100%{opacity:.25;transform:scale(.8)} 50%{opacity:1;transform:scale(1.15)} }
+  .tools { font-size:11px; color:var(--muted); margin:6px 0 10px; }
+  .tools b { color:var(--accent); font-weight:500; }
+  .cmd { display:flex; gap:8px; align-items:center; background:#0b1017; padding:9px 12px;
+         border-radius:6px; font-family:ui-monospace,Consolas,monospace; font-size:13px;
+         overflow-x:auto; white-space:nowrap; margin:6px 0; }
+  .copy { margin-left:auto; background:none; border:none; color:var(--muted);
+          padding:3px; cursor:pointer; flex:none; display:inline-flex; }
+  .copy:hover { color:var(--accent); }
+  .chatbar { display:flex; gap:10px; margin-top:10px; }
+  .chatbar input { flex:1; }
+  .chatbar button { flex:0 0 auto; }
+  button.primary { background:var(--accent); color:#08111f; border:none; padding:10px 18px;
+                   border-radius:6px; font-weight:600; cursor:pointer; }
+  .clear { background:none; border:none; color:var(--muted); font-size:14px; cursor:pointer; }
+  .clear:hover { color:var(--bad); }
+  .hidden { display:none; }
+  .small { font-size:12px; color:var(--muted); }
+  .cat { margin:10px 0; }
+  .cat h4 { margin:4px 0; color:var(--accent); font-size:13px; text-transform:uppercase; letter-spacing:.04em; }
+  pre.fact { background:#0b1017; padding:9px 12px; border-radius:6px; font-size:12px;
+             overflow-x:auto; white-space:pre-wrap; margin:4px 0; }
+  h3 { margin:4px 0 10px; font-size:15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>gonna</h1>
+  <nav>
+    <button id="tab-ask" class="active" onclick="show('ask')">Ask</button>
+    <button id="tab-feed" onclick="show('feed')">Teach</button>
+    <button id="tab-know" onclick="show('know')">Knowledge</button>
+  </nav>
+</header>
+<main>
+
+<section id="view-ask">
+  <div class="appview">
+  <aside class="apps" id="apps-ask"></aside>
+  <div class="panel">
+    <div id="chat"></div>
+    <div class="chatbar">
+      <input id="q" placeholder="ask anything about the app — what it does, how it works, architecture…">
+      <button class="clear" title="voice question" id="arec-btn" onclick="toggleAskRec()">🎤</button>
+      <button class="primary" onclick="ask()">Ask</button>
+      <button class="clear" onclick="clearChat()" title="clear chat">clear</button>
+    </div>
+    <div class="small" id="arec-status"></div>
+  </div>
+  </div>
+</section>
+
+<section id="view-feed" class="hidden">
+  <div class="appview">
+  <aside class="apps" id="apps-feed"></aside>
+  <div class="panel">
+    <div class="small" style="margin-bottom:8px">You're the expert — teach me the app. Chat, paste a link, attach a file, or record voice.</div>
+    <div id="tchat"></div>
+    <div class="chatbar">
+      <input id="tq" placeholder="e.g. the app is a token service, it runs on t-app-01, start it with… or paste a URL">
+      <input id="tfile" type="file" class="hidden">
+      <button class="clear" title="attach file" onclick="$('tfile').click()">📎</button>
+      <button class="clear" title="record voice" id="rec-btn" onclick="toggleRec()">●</button>
+      <button class="primary" onclick="teach()">Send</button>
+    </div>
+    <div class="small" id="tpend"></div>
+  </div>
+  </div>
+</section>
+
+<section id="view-know" class="hidden">
+  <div class="panel"><h3>What the agent has recorded</h3><div id="know-list" class="small">loading…</div></div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const COPY_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+
+let sessionId = sessionStorage.getItem('gonna_sid');
+if(!sessionId){ sessionId = crypto.randomUUID(); sessionStorage.setItem('gonna_sid', sessionId); }
+sessionStorage.removeItem('gonna_chat');   // start blank every load
+let chat = [];
+
+// ---- app node rail ----
+let focusApp = sessionStorage.getItem('gonna_app') || '';
+async function loadAppNodes(){
+  const apps = await fetch('/api/apps').then(r=>r.json()).catch(()=>[]);
+  if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  ['apps-ask','apps-feed'].forEach(id=>{
+    if(!$(id)) return;
+    $(id).innerHTML = apps.length ? apps.map(a=>`
+      <div class="anode ${a===focusApp?'focus':''}" onclick="pickApp('${esc(a)}')">
+        <div class="adot">${esc(a[0].toUpperCase())}</div>
+        <div class="aname">${esc(a)}</div>
+      </div>`).join('')
+      : '<div class="small">no apps yet — teach me on the Teach tab</div>';
+  });
+}
+function pickApp(a){
+  if(a===focusApp) return;                    // already selected — keep session
+  if(!confirm(`switch to ${a}?`)) return;
+  focusApp = a; sessionStorage.setItem('gonna_app', a);
+  chat = []; teachLog = []; renderChat(); renderTeach();   // new app = new context
+  loadAppNodes();
+}
+
+function saveChat(){}
+function esc(s){ const d=document.createElement('div'); d.textContent=asText(s); return d.innerHTML; }
+// stale sessionStorage entries may hold whole response objects
+function asText(v){
+  if(typeof v === 'string') return v;
+  if(v && typeof v === 'object') return v.answer || v.reply || v.error || JSON.stringify(v);
+  return String(v ?? '');
+}
+function copyIcon(txt){ return `<button class="copy" title="copy" data-copy="${esc(txt)}"
+  onclick="navigator.clipboard.writeText(this.dataset.copy);this.innerHTML='✓';setTimeout(()=>this.innerHTML=COPY_SVG,1000)">${COPY_SVG}</button>`; }
+
+// text → html, turning ```...``` blocks into copyable command boxes
+function renderMd(t){
+  return esc(t||'(no answer)').split(/```(?:\w*\n)?/).map((seg,i)=>{
+    if(i%2===0) return seg.replace(/\n/g,'<br>');
+    const cmd = seg.replace(/```$/,'').trim();
+    return `<div class="cmd"><span>${cmd}</span>${copyIcon(cmd)}</div>`;
+  }).join('');
+}
+
+const THINK_WORDS = ['thinking','pondering','digging through my notes',
+  'checking the registry','piecing it together','almost there'];
+let thinkIdx = 0;
+setInterval(()=>{
+  thinkIdx = (thinkIdx+1) % THINK_WORDS.length;
+  document.querySelectorAll('.think-word').forEach(
+    el => el.textContent = THINK_WORDS[thinkIdx] + '…');
+}, 1600);
+function thinkingHtml(steps){
+  const inner = (steps && steps.length)
+    ? steps.map(s=>`<div class="tstep">${esc(s)}</div>`).join('')
+    : '<div class="think-word">thinking…</div>';
+  return `<div class="thinking"><span class="tdots"><i></i><i></i><i></i></span>` +
+         `<div class="tsteps">${inner}</div></div>`;
+}
+// real agent events → readable step lines
+function evText(ev){
+  if(ev.type==='step')   return ev.text;
+  if(ev.type==='heard')  return `heard: "${ev.text}"`;
+  if(ev.type==='tool')   return `→ ${ev.name}(${JSON.stringify(ev.args).slice(0,90)})`;
+  if(ev.type==='result') return `← ${ev.name}: ${ev.preview}`;
+  return '';
+}
+async function readSSE(resp, onEv){
+  const reader = resp.body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  while(true){
+    const {done, value} = await reader.read();
+    if(done) break;
+    buf += dec.decode(value, {stream:true});
+    let i;
+    while((i = buf.indexOf('\n\n')) >= 0){
+      const raw = buf.slice(0,i).trim(); buf = buf.slice(i+2);
+      if(raw.startsWith('data:')){
+        try{ onEv(JSON.parse(raw.slice(5))); }catch(e){}
+      }
+    }
+  }
+}
+function toolsHtml(tools){
+  return tools && tools.length
+    ? `<div class="tools">agent used: <b>${tools.map(esc).join('</b>, <b>')}</b></div>`
+    : '';
+}
+function renderMsg(m){
+  const body = m.r === '…' ? thinkingHtml(m.steps)
+             : renderMd(m.r) + toolsHtml(m.tools);
+  return `<div class="q-bubble">${esc(m.q)}</div><div class="ans">${body}</div>`;
+}
+
+function renderChat(){
+  $('chat').innerHTML = chat.map(m => m.q !== undefined
+    ? renderMsg(m)
+    : `<div class="sys">${esc(m.sys)}</div>`).join('');
+  $('chat').scrollTop = $('chat').scrollHeight;
+}
+
+async function ask(){
+  const question = $('q').value.trim(); if(!question) return;
+  $('q').value = '';
+  chat.push({q: question, r: '…', steps: []}); renderChat();
+  const m = chat[chat.length-1];
+  try{
+    const resp = await fetch('/api/ask/stream',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({question, session_id: sessionId,
+                           app: focusApp || undefined})});
+    await readSSE(resp, ev=>{
+      if(ev.type==='answer'){ m.r = ev.text||'(no answer)'; m.tools = ev.tools_used; }
+      else { m.steps.push(evText(ev)); m.steps = m.steps.slice(-8); }
+      renderChat();
+    });
+  }catch(e){ m.r = 'connection error: '+e; renderChat(); }
+  saveChat(); renderChat();
+}
+function clearChat(){ chat=[]; saveChat(); renderChat(); }
+
+// ---- voice ask ----
+let askRec=null, askChunks=[];
+async function toggleAskRec(){
+  if(askRec && askRec.state==='recording'){ askRec.stop(); return; }
+  const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  askChunks=[]; askRec = new MediaRecorder(stream);
+  askRec.ondataavailable = e=>askChunks.push(e.data);
+  askRec.onstop = async ()=>{
+    $('arec-btn').textContent='🎤'; $('arec-status').textContent='transcribing…';
+    stream.getTracks().forEach(t=>t.stop());
+    chat.push({q:'🎤 voice question', r:'…', steps:[]}); renderChat();
+    const fd = new FormData();
+    fd.append('audio', new Blob(askChunks,{type:'audio/webm'}), 'q.webm');
+    fd.append('session_id', sessionId);
+    if(focusApp) fd.append('app', focusApp);
+    const m = chat[chat.length-1];
+    try{
+      const resp = await fetch('/api/ask-audio/stream',{method:'POST',body:fd});
+      await readSSE(resp, ev=>{
+        if(ev.type==='heard'){ m.q = '🎤 '+ev.text; m.steps.push(evText(ev)); }
+        else if(ev.type==='answer'){ m.r = ev.text||'(no answer)'; m.tools = ev.tools_used; }
+        else { m.steps.push(evText(ev)); }
+        m.steps = m.steps.slice(-8);
+        renderChat();
+      });
+    }catch(e){ m.r = 'connection error: '+e; }
+    $('arec-status').textContent='';
+    saveChat(); renderChat();
+  };
+  askRec.start();
+  $('arec-btn').textContent='■';
+  $('arec-status').textContent='recording… click again to stop';
+}
+
+// ---- teach thread ----
+sessionStorage.removeItem('gonna_teach');
+let teachLog = [];
+let pendFile = null, audioBlob = null;
+let recorder = null, chunks = [];
+
+function saveTeach(){}
+function renderTeach(){
+  $('tchat').innerHTML = teachLog.map(m => m.q !== undefined
+    ? renderMsg(m)
+    : `<div class="sys">${esc(m.sys)}</div>`).join('');
+  $('tchat').scrollTop = $('tchat').scrollHeight;
+}
+
+async function teach(){
+  const text = $('tq').value.trim();
+  const fd = new FormData();
+  let label = text;
+  if(/^https?:\/\/\S+$/.test(text)){ fd.append('link', text); label = '🔗 ' + text; }
+  else if(text) fd.append('notes', text);
+  if(pendFile){ fd.append('file', pendFile); label = (label?label+' ':'')+`📎 ${pendFile.name}`; }
+  if(audioBlob){ fd.append('audio', audioBlob, 'note.webm'); label = (label?label+' ':'')+'🎤 voice note'; }
+  fd.append('session_id', sessionId);
+  if(focusApp) fd.append('app_hint', focusApp);
+  if(!label) return;
+  $('tq').value=''; pendFile=null; audioBlob=null; $('tfile').value=''; $('tpend').textContent='';
+  teachLog.push({q: label, r: '…', steps: []}); saveTeach(); renderTeach();
+  const m = teachLog[teachLog.length-1];
+  try{
+    const resp = await fetch('/api/feed/stream',{method:'POST', body:fd});
+    await readSSE(resp, ev=>{
+      if(ev.type==='answer'){ m.r = ev.text||'(no reply)'; m.tools = ev.tools_used; }
+      else { m.steps.push(evText(ev)); m.steps = m.steps.slice(-8); }
+      renderTeach();
+    });
+  }catch(e){ m.r = 'connection error: '+e; renderTeach(); }
+  saveTeach(); renderTeach(); loadAppNodes();
+}
+$('tfile').addEventListener('change', ()=>{
+  pendFile = $('tfile').files[0] || null;
+  $('tpend').textContent = pendFile ? `attached: ${pendFile.name}` : '';
+});
+async function toggleRec(){
+  if(recorder && recorder.state==='recording'){ recorder.stop(); return; }
+  const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  chunks=[]; recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e=>chunks.push(e.data);
+  recorder.onstop = ()=>{ audioBlob = new Blob(chunks,{type:'audio/webm'});
+    $('tpend').textContent='🎤 clip attached — hit Send';
+    $('rec-btn').textContent='●'; stream.getTracks().forEach(t=>t.stop()); };
+  recorder.start(); $('rec-btn').textContent='■ stop';
+}
+
+// ---- knowledge view ----
+async function loadKnow(){
+  const k = await fetch('/api/knowledge').then(r=>r.json());
+  const names = Object.keys(k);
+  $('know-list').innerHTML = names.length ? names.map(app=>
+    `<h3>${esc(app)}</h3>` + Object.entries(k[app]).map(([cat,docs])=>
+      `<div class="cat"><h4>${esc(cat)}</h4>` +
+      docs.map(d=>`<pre class="fact">${esc(JSON.stringify(d,null,1))}</pre>`).join('') +
+      `</div>`).join('')
+  ).join('') : 'nothing recorded yet — teach me on the Teach tab';
+}
+
+function show(v){ ['ask','feed','know'].forEach(x=>{
+  $('view-'+x).classList.toggle('hidden', x!==v);
+  $('tab-'+x).classList.toggle('active', x===v); });
+  if(v==='know') loadKnow(); }
+
+$('q').addEventListener('keydown', e=>{ if(e.key==='Enter') ask(); });
+$('tq').addEventListener('keydown', e=>{ if(e.key==='Enter') teach(); });
+renderChat();
+renderTeach();
+loadAppNodes();
+</script>
+</body>
+</html>

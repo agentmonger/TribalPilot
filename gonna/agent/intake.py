@@ -1,0 +1,76 @@
+"""Intake agent — the expert-facing learner.
+
+The expert feeds text, voice transcripts, files, or links; this agent
+decides what facts to save (via tools), then replies with a summary
+and follow-up questions. No extractors, no regexes — the model does
+the understanding.
+
+GONNA_AGENT=off: stores the raw input as a `notes` fact so feeds are
+never lost, and says so plainly.
+"""
+
+from __future__ import annotations
+
+from ..store import Store
+from . import graph
+from .prompts import INTAKE
+from .tools import describe_tools, intake_tools
+
+
+def feed(text: str, store: Store, llm, source: str = "expert",
+         hint: str = "", history: list | None = None) -> dict:
+    """One expert input → agent loop → {"reply", "saved"}."""
+    if llm is None or not llm.up():
+        # offline floor: keep the raw input, say we can't learn yet
+        fid = store.save_fact("unattributed", "notes",
+                              {"text": text[:4000]}, source)
+        return {"reply": "agent offline — stored raw note "
+                         f"#{fid}; teach again when Ollama is up",
+                "saved": [{"id": fid, "category": "notes"}]}
+    tools = intake_tools(store, source)
+    system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
+    user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
+            + f"\n\n{text[:12000]}")
+    before = {r["id"] for a in store.apps()
+              for r in store.facts(a)}
+    out = graph.run(user, system, llm, tools, history=history)
+    after = [r for a in store.apps() for r in store.facts(a)]
+    saved = [{"id": r["id"], "app": r["app"],
+              "category": r["category"]}
+             for r in after if r["id"] not in before]
+    return {"reply": out.get("answer", ""), "saved": saved,
+            "tools_used": out.get("tools_used", [])}
+
+
+def feed_stream(text: str, store: Store, llm, source: str = "expert",
+                hint: str = "", history: list | None = None):
+    """feed() as an event generator — live steps + final answer."""
+    if llm is None or not llm.up():
+        fid = store.save_fact("unattributed", "notes",
+                              {"text": text[:4000]}, source)
+        yield {"type": "answer",
+               "text": "agent offline — stored raw note "
+                       f"#{fid}; teach again when Ollama is up",
+               "tools_used": [],
+               "saved": [{"id": fid, "category": "notes"}]}
+        return
+    tools = intake_tools(store, source)
+    system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
+    user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
+            + f"\n\n{text[:12000]}")
+    before = {r["id"] for a in store.apps()
+              for r in store.facts(a)}
+    final = None
+    for ev in graph.stream(user, system, llm, tools,
+                           history=history):
+        if ev["type"] == "answer":
+            final = ev
+            continue                    # emit last, with `saved`
+        yield ev
+    after = [r for a in store.apps() for r in store.facts(a)]
+    saved = [{"id": r["id"], "app": r["app"],
+              "category": r["category"]}
+             for r in after if r["id"] not in before]
+    final = final or {"type": "answer", "text": ""}
+    final["saved"] = saved
+    yield final

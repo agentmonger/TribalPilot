@@ -1,0 +1,10 @@
+.git
+.gitignore
+.pytest_cache
+__pycache__
+*.pyc
+*.db
+gonna.egg-info
+tests
+uploads
+docs
