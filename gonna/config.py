@@ -23,6 +23,10 @@ MODEL = os.getenv("GONNA_MODEL", "llama3.1:8b")
 AGENT_OFF = os.getenv("GONNA_AGENT", "").lower() == "off"
 AGENT_MAX_STEPS = int(os.getenv("GONNA_AGENT_STEPS", "10"))
 AGENT_MAX_SECS = float(os.getenv("GONNA_AGENT_SECS", "90"))
+# intake digests whole documents (many tool calls) — it gets a
+# larger budget than the answer agent's quick questions
+INTAKE_MAX_STEPS = int(os.getenv("GONNA_INTAKE_STEPS", "16"))
+INTAKE_MAX_SECS = float(os.getenv("GONNA_INTAKE_SECS", "240"))
 WHISPER = os.getenv("GONNA_WHISPER", "base")
 
 # --- org identity + email confirmation ---

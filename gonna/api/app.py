@@ -22,7 +22,8 @@ from fastapi.responses import (FileResponse, HTMLResponse,
                                StreamingResponse)
 from pydantic import BaseModel
 
-from ..config import AGENT_MAX_SECS, DB_FILE, STATIC, UPLOADS_DIR
+from ..config import (AGENT_MAX_SECS, DB_FILE, INTAKE_MAX_SECS,
+                      STATIC, UPLOADS_DIR)
 from ..store import Store
 
 app = FastAPI(title="gonna")
@@ -418,7 +419,8 @@ def feed_discard(app_hint: str = Form(""), new_app: str = Form(""),
 def client_config():
     """UI-facing knobs — how long the client should wait before
     unlocking a stuck input (server budget + margin for stream/serialize)."""
-    return {"agent_secs": AGENT_MAX_SECS}
+    return {"agent_secs": AGENT_MAX_SECS,
+            "intake_secs": INTAKE_MAX_SECS}
 
 
 @app.get("/api/apps")

@@ -106,7 +106,7 @@ def test_config_endpoint(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
     j = c.get("/api/config").json()
-    assert j["agent_secs"] > 0
+    assert j["agent_secs"] > 0 and j["intake_secs"] > 0
 
 
 def test_delete_app_endpoint(tmp_path, monkeypatch):

@@ -25,7 +25,8 @@ reaches it via `host.docker.internal`.
 Copy `.env.example` → `.env`, edit, `docker compose up -d`. All knobs
 are `GONNA_*` vars expanded by compose: LLM (`GONNA_OLLAMA`,
 `GONNA_MODEL`, `GONNA_AGENT=off`), budgets (`GONNA_AGENT_STEPS`,
-`GONNA_AGENT_SECS`), whisper (`GONNA_WHISPER`), storage (`GONNA_DB`,
+`GONNA_AGENT_SECS` for ask; `GONNA_INTAKE_STEPS`, `GONNA_INTAKE_SECS`
+for doc uploads — intake gets more room), whisper (`GONNA_WHISPER`), storage (`GONNA_DB`,
 `GONNA_UPLOADS`), and email (`GONNA_BASE_URL`, `GONNA_SMTP_*`).
 
 ## Test

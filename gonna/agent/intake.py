@@ -11,6 +11,7 @@ never lost, and says so plainly.
 
 from __future__ import annotations
 
+from .. import config
 from ..store import Store
 from . import graph
 from .prompts import INTAKE
@@ -45,7 +46,8 @@ def feed(text: str, store: Store, llm, source: str = "expert",
             + f"\n\n{text[:12000]}")
     before = {r["id"] for a in store.apps()
               for r in store.facts(a)}
-    out = graph.run(user, system, llm, tools, history=history)
+    out = graph.run(user, system, llm, tools, history=history,
+                    max_steps=config.INTAKE_MAX_STEPS)
     after = [r for a in store.apps() for r in store.facts(a)]
     saved = [{"id": r["id"], "app": r["app"],
               "category": r["category"]}
@@ -78,7 +80,9 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
               if staged is None else set())
     final = None
     for ev in graph.stream(user, system, llm, tools,
-                           history=history):
+                           history=history,
+                           max_steps=config.INTAKE_MAX_STEPS,
+                           max_secs=config.INTAKE_MAX_SECS):
         if ev["type"] == "answer":
             final = ev
             continue                    # emit last, with `saved`

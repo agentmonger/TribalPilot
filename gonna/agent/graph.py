@@ -79,7 +79,8 @@ def run(question: str, system: str, llm, tools: list,
 
 def stream(question: str, system: str, llm, tools: list,
            history: list | None = None,
-           max_steps: int | None = None):
+           max_steps: int | None = None,
+           max_secs: float | None = None):
     """Same loop, yielding live events the UI can render as steps:
 
     {"type":"step"}    narrative beat (thinking, re-checking…)
@@ -92,13 +93,14 @@ def stream(question: str, system: str, llm, tools: list,
     app = _build(llm, tools)
     tools_used, answer = [], ""
     t0 = time.monotonic()
+    secs = max_secs or config.AGENT_MAX_SECS
     yield {"type": "step", "text": "thinking…"}
     for chunk in app.stream(
             _init(question, system, history),
             {"recursion_limit": (max_steps or config.AGENT_MAX_STEPS)
              * 2},
             stream_mode="updates"):
-        if time.monotonic() - t0 > config.AGENT_MAX_SECS:
+        if time.monotonic() - t0 > secs:
             yield {"type": "step",
                    "text": "reasoning time budget hit — answering "
                            "with what I found"}
