@@ -1,6 +1,7 @@
-# TribalPilot — agentic ops assistant
+# <img src="site/logo-tribalpilot.png" width="34" align="absmiddle"> TribalPilot — agentic ops assistant
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![CI](https://github.com/agentmonger/TribalPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/agentmonger/TribalPilot/actions/workflows/ci.yml)
 
 A two-agent system that learns one app from an expert and answers
 questions about it — Llama (Ollama) + LangGraph do all the thinking;

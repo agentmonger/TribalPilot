@@ -32,7 +32,7 @@ from ..config import (AGENT_MAX_SECS, DB_FILE, DOC_CHARS,
                       UPLOADS_DIR)
 from ..store import Store
 
-app = FastAPI(title="TribalPilot")
+app = FastAPI(title="TribalPilot", version="0.1.0")
 
 
 def _ctx() -> Store:

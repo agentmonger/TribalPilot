@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TribalPilot — capture tribal knowledge, answer ops questions</title>
+<meta name="description" content="TribalPilot turns the tribal knowledge living in your experts' heads into a queryable, verified fact base. Local-first: Ollama + LangGraph, docker compose up.">
+<meta property="og:title" content="TribalPilot">
+<meta property="og:description" content="The ops assistant that learns from your experts — staged facts, human-approved, verbatim answers.">
+<meta property="og:image" content="social-preview.png">
+<link rel="icon" type="image/png" href="logo-tribalpilot.png">
+<style>
+  :root {
+    --bg:#0f1419; --panel:#1a2230; --text:#dbe4ee; --muted:#7d8aa0;
+    --blue:#4ea1ff; --border:#26334a;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--blue); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+
+  /* nav */
+  nav { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+  .brand img { height: 30px; width: 30px; border-radius: 8px; }
+  .nav-links a { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: 15px; }
+  .nav-links a:hover { color: var(--text); }
+
+  /* hero */
+  .hero { padding: 72px 0 56px; text-align: center; }
+  .badge {
+    display: inline-block; font-size: 13px; color: var(--blue);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 5px 14px; margin-bottom: 24px; background: var(--panel);
+  }
+  h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 750; letter-spacing: -0.02em; line-height: 1.12; }
+  h1 em { font-style: normal; color: var(--blue); }
+  .sub { max-width: 640px; margin: 20px auto 0; color: var(--muted); font-size: 18px; }
+  .ctas { margin-top: 34px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    display: inline-block; padding: 12px 24px; border-radius: 10px;
+    text-decoration: none; font-weight: 600; font-size: 15px;
+  }
+  .btn-primary { background: var(--blue); color: #0f1419; }
+  .btn-ghost { border: 1px solid var(--border); color: var(--text); }
+
+  /* demo */
+  .demo { padding: 24px 0 64px; text-align: center; }
+  .demo video, .demo img.demo-gif {
+    width: 100%; max-width: 880px; border-radius: 14px;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .caption { color: var(--muted); font-size: 14px; margin-top: 12px; }
+
+  /* features */
+  h2 { font-size: 28px; font-weight: 750; letter-spacing: -0.01em; margin-bottom: 8px; }
+  .section-sub { color: var(--muted); margin-bottom: 36px; }
+  .features { padding: 64px 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 14px; padding: 26px;
+  }
+  .card h3 { font-size: 17px; margin-bottom: 10px; color: var(--blue); }
+  .card p { color: var(--muted); font-size: 15px; }
+
+  /* how it works */
+  .how { padding: 64px 0; border-top: 1px solid var(--border); }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; }
+  .step { padding: 24px; }
+  .step .n {
+    font-size: 13px; color: var(--blue); font-weight: 700;
+    border: 1px solid var(--border); background: var(--panel);
+    width: 34px; height: 34px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center; margin-bottom: 14px;
+  }
+  .step h3 { font-size: 16px; margin-bottom: 8px; }
+  .step p { color: var(--muted); font-size: 14.5px; }
+
+  /* install */
+  .install { padding: 64px 0; border-top: 1px solid var(--border); text-align: center; }
+  pre {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 22px 26px; font-size: 15px; overflow-x: auto; text-align: left;
+    max-width: 620px; margin: 28px auto; color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  pre .c { color: var(--muted); }
+  .note { color: var(--muted); font-size: 14px; max-width: 560px; margin: 0 auto; }
+
+  /* honesty */
+  .honest { padding: 56px 0; border-top: 1px solid var(--border); }
+  .honest blockquote {
+    border-left: 3px solid var(--blue); padding-left: 22px;
+    color: var(--muted); font-size: 16px; max-width: 720px;
+  }
+
+  /* footer */
+  footer {
+    border-top: 1px solid var(--border); padding: 40px 0 56px;
+    color: var(--muted); font-size: 14px;
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+  }
+  footer a { color: var(--muted); text-decoration: none; margin-left: 18px; }
+  footer a:hover { color: var(--blue); }
+  .agentmonger { display: flex; align-items: center; gap: 8px; }
+  .agentmonger img { height: 20px; width: 20px; opacity: .8; }
+
+  @media (max-width: 600px) {
+    .nav-links a { margin-left: 14px; }
+    .hero { padding: 56px 0 48px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <nav>
+    <div class="brand">
+      <img src="logo-tribalpilot.png" alt="TribalPilot">
+      <span>TribalPilot</span>
+    </div>
+    <div class="nav-links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/agentmonger/TribalPilot">GitHub</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="badge">AGPL · local-first · docker compose up</div>
+    <h1>The ops assistant that learns from <em>your experts</em></h1>
+    <p class="sub">
+      Tribal knowledge lives in senior engineers' heads — and walks out the door
+      with them. TribalPilot captures it: experts teach in plain words, an agent
+      structures it into staged facts, and nothing lands until a human applies it.
+      Then anyone can ask — in a browser or from Slack.
+    </p>
+    <div class="ctas">
+      <a class="btn btn-primary" href="https://github.com/agentmonger/TribalPilot">Star on GitHub</a>
+      <a class="btn btn-ghost" href="#install">Run it — one command</a>
+    </div>
+  </section>
+
+  <section class="demo">
+    <video src="demo.mp4" poster="social-preview.png" controls playsinline></video>
+    <p class="caption">Narrated walkthrough — project map → editor teaches cart-svc → facts staged → applied → answered verbatim.</p>
+  </section>
+
+  <section class="features" id="features">
+    <h2>Why it exists</h2>
+    <p class="section-sub">Wikis rot. TribalPilot only answers what an expert actually approved.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Staged, not hallucinated</h3>
+        <p>The intake agent structures teaching into facts that sit staged until an expert clicks apply. The ask agent only answers from applied facts — verbatim commands, never paraphrased.</p>
+      </div>
+      <div class="card">
+        <h3>Honest about what it doesn't know</h3>
+        <p>"Nothing recorded" is a valid answer. Inferences are labeled amber as guesses — never blended silently with recorded facts.</p>
+      </div>
+      <div class="card">
+        <h3>Organized like your org</h3>
+        <p>Projects own apps, owners assign editors, viewers read. A live map shows every app's cluster — knowledge lands where it belongs.</p>
+      </div>
+      <div class="card">
+        <h3>Local-first privacy</h3>
+        <p>Ollama + LangGraph on your hardware. Commands, runbooks, and internal app names never reach a third-party AI API.</p>
+      </div>
+      <div class="card">
+        <h3>Asks become links</h3>
+        <p>Paste a doc URL in a teach session — the agent fetches and distills it into staged facts. Knowledge record doubles as an audit trail.</p>
+      </div>
+      <div class="card">
+        <h3>Swap the model</h3>
+        <p>One env var — <code>TRIBALPILOT_MODEL</code>. llama3.1:8b by default; bigger models for sharper extraction, smaller for lighter boxes.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="how" id="how">
+    <h2>How knowledge flows</h2>
+    <p class="section-sub">Two agents, one human gate between them.</p>
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <h3>Teach</h3>
+        <p>An expert opens an app and talks normally — commands, gotchas, relationships. The intake agent stages structured facts.</p>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h3>Apply</h3>
+        <p>Staged facts stay inert until the expert reviews and applies them. Bad extraction? Deleted before anyone sees it.</p>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <h3>Ask</h3>
+        <p>Anyone queries the applied base — "how do I restart cart-svc?" — and gets verbatim answers with sources, or an honest "nothing recorded."</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="install" id="install">
+    <h2>Run it in one command</h2>
+    <p class="section-sub">Needs Docker + Ollama. No accounts, no cloud keys.</p>
+    <pre><span class="c"># needs Docker + Ollama</span>
+git clone https://github.com/agentmonger/TribalPilot
+cd TribalPilot
+docker compose up</pre>
+    <p class="note">
+      Open <code>http://localhost:8200</code> — the seeded demo has projects,
+      apps, and an applied fact base waiting. Create your own projects from the
+      Projects tab; admins provision accounts.
+    </p>
+  </section>
+
+  <section class="honest">
+    <h2>Honest notes</h2>
+    <p class="section-sub">What a local 8B model is actually good at.</p>
+    <blockquote>
+      An 8B model is a good extractor and a decent reasoner — and occasionally
+      mangles a fact on the way in. That's why nothing it stages goes live
+      without a human applying it, and why answers cite the stored record
+      instead of the model's memory. Want sharper extraction? It's one env var away.
+    </blockquote>
+  </section>
+
+  <footer>
+    <div class="agentmonger">
+      <img src="logo-agentmonger.png" alt="agentmonger">
+      <span>An <a href="https://agentmonger.com" style="margin-left:0">agentmonger</a> project · AGPL-3.0</span>
+    </div>
+    <div>
+      <a href="https://github.com/agentmonger/TribalPilot">GitHub</a>
+      <a href="https://github.com/agentmonger/TribalPilot/discussions">Discussions</a>
+      <a href="https://github.com/agentmonger/TribalPilot/blob/main/CHANGELOG.md">Changelog</a>
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>
