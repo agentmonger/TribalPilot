@@ -1,5 +1,9 @@
 name = "tribalpilot"
 compatibility_date = "2025-12-15"
 
+routes = [
+  { pattern = "tribalpilot.agentmonger.com", custom_domain = true }
+]
+
 [assets]
 directory = "./site"
