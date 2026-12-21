@@ -24,13 +24,38 @@ code is only persistence, tools, HTTP, and UI.
 docker compose up -d --build   # http://localhost:8200
 ```
 
-By default the container reaches an Ollama server on the host via
-`host.docker.internal` (pull `llama3.1:8b`). Any OpenAI-compatible or
-Anthropic endpoint works instead — set `TRIBALPILOT_LLM_PROVIDER`,
-`TRIBALPILOT_LLM_BASE_URL`, `TRIBALPILOT_LLM_API_KEY` in `.env` and
-**rebuild** (`docker compose up -d --build`): the provider also picks
-which adapter the image installs. `LLM_PROVIDERS=all` bakes in every
-adapter for a universal image.
+The app only consumes an LLM endpoint — it installs none. Pick one path:
+
+**a) Have an LLM API already?** Point the app at it in `.env`:
+
+- **Ollama anywhere** — `TRIBALPILOT_LLM_OLLAMA_BASE_URL` (or
+  `TRIBALPILOT_LLM_BASE_URL`) = its address (host's Ollama is found
+  automatically via `host.docker.internal`; a remote/org server just
+  needs the URL)
+- **OpenAI-compatible** — `TRIBALPILOT_LLM_PROVIDER=openai` +
+  `TRIBALPILOT_LLM_BASE_URL` + `TRIBALPILOT_LLM_API_KEY`
+- **Claude** — `TRIBALPILOT_LLM_PROVIDER=anthropic` +
+  `TRIBALPILOT_LLM_API_KEY`
+
+Any non-default provider needs a **rebuild**
+(`docker compose up -d --build`) — the provider picks which adapter
+the image installs; `LLM_PROVIDERS=all` bakes in every adapter.
+
+**b) No LLM ready? Ollama local is two quick commands:**
+
+```sh
+# install — any ONE of:
+winget install Ollama.Ollama                                   # Windows
+curl -fsSL https://ollama.com/install.sh | sh                  # Linux / macOS
+docker run -d -p 11434:11434 -v ollama:/root/.ollama ollama/ollama  # any Docker host
+
+# pull the model once (~5 GB — the app itself never downloads one)
+ollama pull llama3.1:8b
+```
+
+That's the whole setup — `docker compose up` finds a host Ollama
+automatically, so you never touch `.env`.
+
 `TRIBALPILOT_AGENT=off` disables all agent calls (fallback mode —
 feeds are stored raw).
 
