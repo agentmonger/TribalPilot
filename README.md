@@ -51,8 +51,11 @@ python -m pytest          # never touches Ollama
 
 ## Demo + roadmap
 
-`docs/demo.mp4` — narrated walkthrough (teach → apply → ask →
-labeled inference). Re-record it with the container up:
+<video src="docs/demo.mp4" controls width="720"></video>
+
+Narrated walkthrough — projects & roles, editor teaches, staged
+facts apply, Ask answers, labeled inference. Re-record it with the
+container up:
 
 ```sh
 python scripts/record_demo.py   # playwright take → demo-take/

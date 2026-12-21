@@ -118,46 +118,31 @@ def _seed(code):
 
 
 def seed():
-    """Provision the demo account (admin of cart-svc) — forced-change
-    flag cleared up front so the login isn't blocked."""
+    """Provision the demo account as the *editor* of cart-svc under
+    the payments project — matching the story the take narrates.
+    Forced-change flag cleared so the login isn't blocked."""
     _seed("from gonna.store import Store\n"
           "s=Store('/data/gonna.db')\n"
           f"s.provision_user({DEMO_USER!r})\n"
           f"s.set_password({DEMO_USER!r},{DEMO_PW!r})\n"
-          "s.add_app('cart-svc')\n"
-          f"s.set_member('cart-svc',{DEMO_USER!r},'admin')\n")
-
-
-def demo_token():
-    body = json.dumps({"username": DEMO_USER,
-                       "password": DEMO_PW}).encode()
-    req = urllib.request.Request(BASE + "/api/auth/login",
-                                 data=body, method="POST",
-                                 headers={"Content-Type":
-                                          "application/json"})
-    return json.loads(urllib.request.urlopen(req).read())["token"]
+          "s.add_app('cart-svc',project='payments')\n"
+          f"s.set_member('cart-svc',{DEMO_USER!r},'editor')\n")
 
 
 def cleanup():
-    """Delete the demo app + account so the registry stays clean."""
-    try:
-        req = urllib.request.Request(
-            BASE + "/api/apps/cart-svc", method="DELETE",
-            headers={"X-Gonna-Token": demo_token()})
-        urllib.request.urlopen(req)
-        print("cleaned up cart-svc")
-    except Exception as e:
-        print("cleanup skipped:", e)
+    """Delete the demo app + account so the registry stays clean —
+    straight SQL, since an editor can't delete via the API."""
     try:
         _seed("from gonna.store import Store\n"
               "s=Store('/data/gonna.db')\n"
+              "s.delete_app('cart-svc')\n"
               "s.db.execute('DELETE FROM app_members WHERE username=?'"
               f",({DEMO_USER!r},))\n"
               "s.db.execute('DELETE FROM users WHERE username=?'"
               f",({DEMO_USER!r},))\n")
-        print("cleaned up demo account")
+        print("cleaned up cart-svc + demo account")
     except Exception as e:
-        print("account cleanup skipped:", e)
+        print("cleanup skipped:", e)
 
 
 def run():
@@ -178,9 +163,22 @@ def run():
         beat(page, "gonna — an ops assistant that learns your apps, "
                    "running fully local on Llama", 4)
 
+        # ---- the structure, narrated over the map ----
+        beat(page, "It starts with structure — the admin creates "
+                   "projects and assigns an owner", 3.5)
+        pulse(page.locator("#psel-ask"), 1800)
+        page.locator("#psel-ask").select_option("payments")
+        time.sleep(2)
+        beat(page, "Apps group into project neighborhoods — pick one "
+                   "and its cluster lights up", 3.5)
+        page.locator("#psel-ask").select_option("")
+        time.sleep(1.5)
+        beat(page, "The owner registers apps under the project and "
+                   "assigns editors — they're the ones who teach", 3.5)
+
         # ---- teach ----
-        beat(page, "The expert teaches on the Teach tab — "
-                   "provisioned login, no public signup", 2)
+        beat(page, "The editor logs in — Teach shows the apps "
+                   "allocated to them", 2)
         page.click("#tab-feed")                       # nav link → /teach
         page.locator("#userbox .ubtn").click()        # 'log in'
         page.fill("#lu", DEMO_USER)
@@ -190,7 +188,9 @@ def run():
         node.wait_for(timeout=15000)
         node.click()
         page.locator("#nmenu button").first.click()   # 💬 teach cart-svc
-        page.locator("#tchat").wait_for(timeout=15000)
+        # #tchat starts empty (zero-size → "hidden" to playwright);
+        # the overlay itself is the reliable signal it opened
+        page.locator("#chatov-feed:not(.hidden)").wait_for(timeout=15000)
         pulse(page.locator("#chatov-feed .panel"), 1800)
         time.sleep(1)
 
@@ -224,15 +224,18 @@ def run():
         time.sleep(1.5)
 
         # ---- ask ----
-        beat(page, "Users ask on the Ask tab — pick the app "
-                   "on the map", 2.5)
+        beat(page, "Once it's trained, anyone asks on the Ask tab — "
+                   "no login needed", 2.5)
+        page.keyboard.press("Escape")               # close the teach
+        page.locator("#chatov-feed").wait_for(state="hidden",
+                                               timeout=5000)      #  overlay
         page.click("#tab-ask")                        # nav link → /
         node = page.locator('.mapnode[data-app="cart-svc"]').first
         node.wait_for(timeout=15000)
         pulse(node, 1600)
         node.click()
         page.locator("#nmenu button").first.click()   # 💬 ask cart-svc
-        page.locator("#chat").wait_for(timeout=10000)
+        page.locator("#chatov-ask:not(.hidden)").wait_for(timeout=10000)
         time.sleep(0.8)
 
         beat(page, "Recorded knowledge answers straight — "
@@ -272,9 +275,12 @@ def run():
         # ---- knowledge ----
         beat(page, "The Knowledge tab shows the raw record "
                    "behind every answer", 2.5)
+        page.keyboard.press("Escape")               # close ask overlay
+        page.locator("#chatov-ask").wait_for(state="hidden",
+                                             timeout=5000)
         page.click("#tab-know")                       # → /knowledge
-        page.locator("#know-apps .kapp").first.wait_for(timeout=15000)
-        page.locator("#know-apps .kapp").first.click()
+        page.locator("#ksel").wait_for(timeout=15000)
+        page.locator("#ksel").select_option("cart-svc")
         time.sleep(2)
 
         beat(page, "docker compose up — every knob is a GONNA_* "
