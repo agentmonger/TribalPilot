@@ -73,35 +73,65 @@ def test_update_fact_endpoint(tmp_path, monkeypatch):
                             json={"data": {}}, headers=H).json()
 
 
-def test_signup_confirm_login(tmp_path, monkeypatch):
+def test_provision_forced_change(tmp_path, monkeypatch):
+    """No public signup: admins provision accounts with the default
+    password; first login must change it before anything else works."""
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    monkeypatch.delenv("GONNA_SMTP_HOST", raising=False)
     from gonna.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    # signup is by email; without SMTP the API returns the dev link
-    r = c.post("/api/auth/signup",
-               json={"username": "expert@corp.com", "password": "pw1234"})
-    j = r.json()
-    assert j["ok"] and j["dev_confirm"] and "token" not in j
+    # signup is gone entirely
+    assert c.post("/api/auth/signup", json={
+        "username": "e@x.co", "password": "pw1234"}).status_code in (
+        404, 405)
 
-    # unconfirmed login is blocked
-    r = c.post("/api/auth/login",
-               json={"username": "expert@corp.com", "password": "pw1234"})
-    assert "confirm" in r.json()["error"]
+    # provisioning happens through Store (admin member/rep adds use it)
+    from gonna.store import Store
+    from gonna import config
+    store = Store(tmp_path / "api.db")
+    assert store.provision_user("expert@corp.com")
+    assert not store.provision_user("expert@corp.com")   # duplicate
+    assert not store.provision_user("not-an-email")      # bad email
+    store.db.close()      # don't hold a second conn across the API calls
 
-    # hit the emailed link → confirmed → login works
-    tok_param = j["dev_confirm"].split("token=")[1]
-    assert c.get(f"/api/auth/confirm?token={tok_param}").status_code == 200
-    r = c.post("/api/auth/login",
-               json={"username": "expert@corp.com", "password": "pw1234"})
-    assert r.json()["token"] and r.json()["user"] == "expert@corp.com"
+    # first login works on the default password but flags must_change
+    r = c.post("/api/auth/login", json={
+        "username": "expert@corp.com",
+        "password": config.DEFAULT_PASSWORD}).json()
+    assert r["token"] and r["must_change"] is True
+    h = {"X-Gonna-Token": r["token"]}
 
-    # non-email signup rejected
-    r = c.post("/api/auth/signup",
-               json={"username": "notanemail", "password": "pw1234"})
-    assert r.json()["error"]
+    # everything else is 403 while the flag is up — even read paths
+    assert c.get("/api/my/access", headers=h).status_code == 403
+    assert c.get("/api/knowledge", headers=h).status_code == 403
+
+    # forced change: bad candidates rejected
+    assert c.post("/api/auth/password", headers=h, json={
+        "new": "short"}).json()["error"]
+    assert c.post("/api/auth/password", headers=h, json={
+        "new": config.DEFAULT_PASSWORD}).json()["error"]
+    # the real change clears the flag — no current needed (token auth)
+    assert c.post("/api/auth/password", headers=h, json={
+        "new": "real-password-9"}).json()["ok"]
+
+    # now the world opens; relogin shows must_change cleared
+    assert c.get("/api/my/access", headers=h).status_code == 200
+    r = c.post("/api/auth/login", json={
+        "username": "expert@corp.com",
+        "password": "real-password-9"}).json()
+    assert r["must_change"] is False
+    assert c.post("/api/auth/login", json={
+        "username": "expert@corp.com",
+        "password": config.DEFAULT_PASSWORD}).json()["error"]
+
+    # a logged-in (unflagged) user must prove the current password
+    h = {"X-Gonna-Token": r["token"]}
+    assert c.post("/api/auth/password", headers=h, json={
+        "current": "wrong", "new": "another-pw-1"}).json()["error"]
+    assert c.post("/api/auth/password", headers=h, json={
+        "current": "real-password-9",
+        "new": "another-pw-1"}).json()["ok"]
 
 
 def test_create_app_endpoint(tmp_path, monkeypatch):
@@ -112,10 +142,12 @@ def test_create_app_endpoint(tmp_path, monkeypatch):
 
     assert c.post("/api/apps", json={"name": "app9"}).status_code == 401
     H = _login(c, tmp_path / "api.db")
-    # only project representatives create apps
+    # only project representatives create apps — rep check precedes
+    # existence so strangers can't enumerate project names
     r = c.post("/api/apps", json={"name": "App 9", "project": "core"},
                headers=H)
-    assert "project" in r.json()["error"]
+    assert r.status_code == 403
+    assert "representative" in r.json()["detail"]
     from gonna.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("core", "seed")
@@ -318,17 +350,31 @@ def test_confirm_token_single_use(tmp_path, monkeypatch):
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    j = c.post("/api/auth/signup",
-               json={"username": "e@x.co", "password": "pw1234"}
-               ).json()
-    tok_param = j["dev_confirm"].split("token=")[1]
-    assert c.get(
-        f"/api/auth/confirm?token={tok_param}").status_code == 200
-    # replayed link → 404 (token was cleared)
-    assert c.get(
-        f"/api/auth/confirm?token={tok_param}").status_code == 404
-    assert c.get("/api/auth/confirm").status_code == 404
-    # duplicate signup → error, not a silent overwrite
-    r = c.post("/api/auth/signup",
-               json={"username": "e@x.co", "password": "pw9999"})
-    assert "already registered" in r.json()["error"]
+    from gonna.store import Store
+    Store(tmp_path / "api.db").create_user("e@x.co", "pw1234")
+
+    # forgot → dev reset link (no SMTP) → one-shot token form
+    j = c.post("/api/auth/forgot",
+               json={"username": "e@x.co"}).json()
+    assert j["ok"] and j["dev_reset"]
+    tok = j["dev_reset"].split("token=")[1]
+    assert c.get(f"/api/auth/reset?token={tok}").status_code == 200
+    r = c.post("/api/auth/reset",
+               json={"token": tok, "new": "brand-new-pw-9"})
+    assert r.json()["ok"]
+    # replayed link → gone (token was consumed)
+    assert c.get(f"/api/auth/reset?token={tok}").status_code == 404
+    assert c.post("/api/auth/reset",
+                  json={"token": tok, "new": "another-9"}
+                  ).json()["error"]
+    # old password dead, new one live
+    assert c.post("/api/auth/login",
+                  json={"username": "e@x.co",
+                        "password": "pw1234"}).json()["error"]
+    assert c.post("/api/auth/login",
+                  json={"username": "e@x.co",
+                        "password": "brand-new-pw-9"}).json()["token"]
+    # unknown email → identical shape (no account enumeration)
+    j2 = c.post("/api/auth/forgot",
+                json={"username": "ghost@x.co"}).json()
+    assert j2["ok"] and "dev_reset" not in j2

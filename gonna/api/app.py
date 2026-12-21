@@ -22,6 +22,7 @@ from fastapi.responses import (FileResponse, HTMLResponse,
                                StreamingResponse)
 from pydantic import BaseModel
 
+from .. import config
 from ..config import (AGENT_MAX_SECS, DB_FILE, DOC_CHARS,
                       HISTORY_CHARS, HISTORY_TURNS, INTAKE_MAX_SECS,
                       MAX_SESSIONS, MAX_TOKENS, MAX_UPLOAD_MB, STATIC,
@@ -106,6 +107,10 @@ def _user(token: str | None) -> str:
     u = _TOKENS.get(token or "")
     if not u:
         raise HTTPException(401, "login required on the Teach tab")
+    if _ctx().needs_pw_change(u):
+        # provisioned accounts can't do anything until they've set a
+        # real password — /api/auth/password bypasses this on purpose
+        raise HTTPException(403, "password change required")
     _TOKENS.move_to_end(token)     # active teachers are never the
     return u                       # LRU eviction candidate
 
@@ -115,31 +120,96 @@ class AuthRequest(BaseModel):
     password: str = ""
 
 
-_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+class PwRequest(BaseModel):
+    current: str = ""
+    new: str = ""
 
 
-@app.post("/api/auth/signup")
-def signup(req: AuthRequest):
-    """Signup is by email — the address is the identity and must be
-    confirmed via the emailed link before login works."""
+_RESET_TOKENS: dict[str, str] = {}      # reset token -> email
+
+
+@app.post("/api/auth/password")
+def change_password(req: PwRequest,
+                    x_gonna_token: str | None = Header(None)):
+    """Set a new password. Forced-change accounts only need `new`
+    (their login token is the identity); everyone else must prove the
+    current one."""
+    name = _TOKENS.get(x_gonna_token or "")
+    if not name:
+        raise HTTPException(401, "login required")
+    store = _ctx()
+    if not store.needs_pw_change(name) \
+            and store.check_user(name, req.current) != "ok":
+        return {"error": "current password is wrong"}
+    if len(req.new) < 8:
+        return {"error": "need an 8+ char password"}
+    if req.new == config.DEFAULT_PASSWORD:
+        return {"error": "pick something other than the default"}
+    if store.check_user(name, req.new) == "ok":
+        return {"error": "new password must differ from the current"}
+    store.set_password(name, req.new)
+    return {"ok": True}
+
+
+@app.post("/api/auth/forgot")
+def forgot_password(req: AuthRequest):
+    """Self-service reset — mails a one-shot token link. Unknown
+    emails get the same response (no enumeration)."""
     name = req.username.strip().lower()
-    if not _EMAIL.match(name):
-        return {"error": "sign up with your email address"}
-    if len(req.password) < 4:
-        return {"error": "need a 4+ char password"}
-    token = secrets.token_urlsafe(24)
-    if not _ctx().create_user(name, req.password, confirm_token=token):
-        return {"error": "that email is already registered"}
-    from ..mail import send_confirmation
-    try:
-        dev_link = send_confirmation(name, token)
-    except Exception as e:                              # noqa: BLE001
-        return {"error": f"couldn't send confirmation mail: {e}"}
-    if dev_link is not None:
-        return {"ok": True, "dev_confirm": dev_link,
-                "message": "no SMTP configured — confirm via this link"}
+    store = _ctx()
+    if name in store.all_users():
+        token = secrets.token_urlsafe(24)
+        if len(_RESET_TOKENS) >= 100:
+            _RESET_TOKENS.pop(next(iter(_RESET_TOKENS)))
+        _RESET_TOKENS[token] = name
+        from ..mail import send_reset
+        try:
+            dev_link = send_reset(name, token)
+            if dev_link is not None:
+                return {"ok": True, "dev_reset": dev_link,
+                        "message": "no SMTP configured — reset "
+                                   "via this link"}
+        except Exception as e:                          # noqa: BLE001
+            return {"error": f"couldn't send reset mail: {e}"}
     return {"ok": True,
-            "message": "confirmation sent — check your email to log in"}
+            "message": "if that email is registered, a reset "
+                       "link is on its way"}
+
+
+@app.get("/api/auth/reset", response_class=HTMLResponse)
+def reset_form(token: str = ""):
+    """The emailed/dev link — a self-contained form that POSTs the
+    new password without needing the SPA."""
+    if token not in _RESET_TOKENS:
+        return HTMLResponse(
+            "<p>invalid or already-used reset link</p>",
+            status_code=404)
+    return HTMLResponse(f"""<p><b>set a new password</b></p>
+<form id=f><input id=pw type=password placeholder="new password (8+ chars)" required>
+<button>set password</button></form><p id=m></p>
+<script>f.onsubmit=async e=>{{e.preventDefault();
+const r=await fetch('/api/auth/reset',{{method:'POST',
+headers:{{'Content-Type':'application/json'}},
+body:JSON.stringify({{token:{token!r},new:pw.value}})}}).then(r=>r.json());
+m.innerHTML=r.ok?'password set — <a href="/">log in</a>':(r.error||'failed');}}
+</script>""")
+
+
+class ResetRequest(BaseModel):
+    token: str = ""
+    new: str = ""
+
+
+@app.post("/api/auth/reset")
+def reset_password(req: ResetRequest):
+    name = _RESET_TOKENS.pop(req.token, None)
+    if not name:
+        return {"error": "invalid or already-used reset link"}
+    if len(req.new) < 8 or req.new == config.DEFAULT_PASSWORD:
+        return {"error": "need an 8+ char password that isn't "
+                         "the default"}
+    _ctx().set_password(name, req.new)
+    return {"ok": True}
 
 
 @app.get("/api/auth/confirm", response_class=HTMLResponse)
@@ -157,7 +227,8 @@ def confirm(token: str = ""):
 @app.post("/api/auth/login")
 def login(req: AuthRequest):
     name = req.username.strip().lower()
-    status = _ctx().check_user(name, req.password)
+    store = _ctx()
+    status = store.check_user(name, req.password)
     if status == "unconfirmed":
         return {"error": "confirm your email first — the link was "
                          "sent when you signed up"}
@@ -167,7 +238,8 @@ def login(req: AuthRequest):
     if len(_TOKENS) >= MAX_TOKENS:
         _TOKENS.popitem(last=False)         # evict least-used token
     _TOKENS[token] = name
-    return {"token": token, "user": name}
+    return {"token": token, "user": name,
+            "must_change": store.needs_pw_change(name)}
 
 
 @app.post("/api/auth/logout")
@@ -606,10 +678,14 @@ def add_rep(name: str, req: RepRequest,
     if name not in store.projects():
         return {"error": f'no project "{name}"'}
     rep = req.username.strip().lower()
-    if rep not in store.all_users():
-        return {"error": f'"{rep}" hasn\'t signed up yet'}
+    provisioned = rep not in store.all_users()
+    # no public signup → allocating an email provisions the account
+    # (default password, forced change at first login)
+    if provisioned and not store.provision_user(rep):
+        return {"error": f'"{rep}" isn\'t a usable email'}
     store.set_project_admin(name, rep)
-    return {"ok": True, "project": name, "rep": rep}
+    return {"ok": True, "project": name, "rep": rep,
+            "provisioned": provisioned}
 
 
 @app.delete("/api/projects/{name}/admins/{member}")
@@ -646,11 +722,14 @@ def add_member(name: str, req: MemberRequest,
     if req.role not in ("admin", "editor", "viewer"):
         return {"error": "role must be admin, editor or viewer"}
     member = req.username.strip().lower()
-    if member not in store.all_users():
-        return {"error": f'"{member}" hasn\'t signed up yet'}
+    provisioned = member not in store.all_users()
+    # no public signup → allocating an email provisions the account
+    # (default password, forced change at first login)
+    if provisioned and not store.provision_user(member):
+        return {"error": f'"{member}" isn\'t a usable email'}
     store.set_member(name, member, req.role)
     return {"ok": True, "app": name, "member": member,
-            "role": req.role}
+            "role": req.role, "provisioned": provisioned}
 
 
 @app.delete("/api/apps/{name}/members/{member}")

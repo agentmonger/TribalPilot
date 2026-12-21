@@ -304,21 +304,22 @@
     <div class="chatwrap">
       <button class="clear chatx" title="back to map" onclick="closeChat('feed')">✕</button>
       <div class="panel" id="loginbox">
-    <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in as the expert.</div>
+    <div class="small" style="margin-bottom:10px">Teaching writes to the registry — sign in.
+      Accounts are provisioned by your admin — there's no self-signup.</div>
     <div class="chatbar" style="margin-bottom:8px">
       <input id="lu" placeholder="email" autocomplete="username">
       <input id="lp" type="password" placeholder="password" autocomplete="current-password">
     </div>
     <div class="chatbar">
       <button class="primary" onclick="doAuth('login')">log in</button>
-      <button class="clear" onclick="doAuth('signup')">sign up</button>
+      <button class="clear" onclick="forgotPw()">forgot password?</button>
     </div>
     <div class="small" id="lmsg" style="margin-top:8px"></div>
   </div>
   <div class="panel hidden" id="teachbox">
     <div class="small" style="margin-bottom:8px">
       You're the expert — teach me the app. Chat, paste a link, attach a file, or record voice.
-      <span style="float:right">expert: <b id="me"></b> · <a href="#" onclick="doLogout();return false" style="color:var(--accent)">log out</a></span>
+      <span style="float:right">expert: <b id="me"></b> · <a href="#" onclick="changePw();return false" style="color:var(--accent)">password</a> · <a href="#" onclick="doLogout();return false" style="color:var(--accent)">log out</a></span>
     </div>
     <div class="ctxbar" id="ctx-feed"></div>
     <div id="tchat"></div>
@@ -755,23 +756,29 @@ function modal(title, body, onConfirm, opts={}){
          + `</select>`
        : '')
     + fields.map((f,i)=>
-        `<input data-mi="${i}" placeholder="${esc(f.placeholder)}">`)
+        `<input data-mi="${i}" type="${esc(f.type||'text')}" ` +
+        `placeholder="${esc(f.placeholder)}">`)
       .join('')
-    + `<div class="mbtns"><button class="clear" id="m-no">cancel</button>`
+    + `<div class="mbtns">` +
+      (opts.required ? '' :
+       `<button class="clear" id="m-no">cancel</button>`)
     + `<button class="primary ${opts.danger?'danger':''}" id="m-yes">`
     + `${esc(opts.confirmLabel||'ok')}</button></div></div>`;
   document.body.appendChild(ov);
   const close = ()=>ov.remove();
-  ov.addEventListener('click', e=>{ if(e.target===ov) close(); });
-  ov.querySelector('#m-no').onclick = close;
+  ov.addEventListener('click',
+    e=>{ if(!opts.required && e.target===ov) close(); });
+  const no = ov.querySelector('#m-no');
+  if(no) no.onclick = close;
   ov.querySelector('#m-yes').onclick = ()=>{
     const ins = [...ov.querySelectorAll('[data-mi]')];
     const sel = ov.querySelector('[data-ms]');
     const vals = ins.map(el=>el.value.trim());
     let bad = false;
+    const [m1,m2] = opts.matchPair || [0,1];
     ins.forEach((el,i)=>{
       const miss = !vals[i]
-        || (opts.mustMatch && i===1 && vals[0]!==vals[1])
+        || (opts.mustMatch && i===m2 && vals[m1]!==vals[m2])
         || (i===0 && opts.inputMatch && vals[0]!==opts.inputMatch);
       el.style.borderColor = miss ? '#a33' : '';
       bad = bad || miss;
@@ -1084,15 +1091,72 @@ async function doAuth(kind){
     .then(r=>r.json()).catch(e=>({error:String(e)}));
   $('lp').value = '';
   if(r.error){ $('lmsg').textContent = r.error; return; }
-  if(!r.token){                                   // signup → confirm flow
-    $('lmsg').innerHTML = esc(r.message||'check your email')
-      + (r.dev_confirm ? ` — <a href="${esc(r.dev_confirm)}">confirm now</a>` : '');
-    return;
-  }
   authToken = r.token; me = r.user;
   sessionStorage.setItem('gonna_token', authToken);
   sessionStorage.setItem('gonna_user', me);
-  showAuth(); refreshStageBar(); checkPending(); loadAccess();
+  showAuth(); refreshStageBar();
+  // a provisioned account can't touch anything until the default
+  // password is replaced — block with a modal that has no cancel
+  if(r.must_change){ forcePwChange(); return; }
+  checkPending(); loadAccess();
+}
+// forced first-login password change — no cancel, no overlay-close;
+// the server 403s everything else anyway so the modal is courtesy
+function forcePwChange(){
+  modal('set your password',
+    'first login — the default password has to be replaced ' +
+    '(8+ characters, not the default).',
+    async (a, _b)=>{
+      const r = await fetch('/api/auth/password',{method:'POST',
+        headers:{...authHeaders(),'Content-Type':'application/json'},
+        body:JSON.stringify({new:a})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('password change failed: '+(r.error||r.detail), false);
+        forcePwChange();                    // still forced — reopen
+        return;
+      }
+      toast('password set — welcome', true);
+      checkPending(); loadAccess();
+    },
+    {inputs:[{placeholder:'new password (8+ chars)',type:'password'},
+             {placeholder:'type it again',type:'password'}],
+     mustMatch:true, confirmLabel:'set password', required:true});
+}
+// voluntary change — logged-in "password" link in the teach header
+function changePw(){
+  modal('change password','',
+    async (cur, nu, _c)=>{
+      const r = await fetch('/api/auth/password',{method:'POST',
+        headers:{...authHeaders(),'Content-Type':'application/json'},
+        body:JSON.stringify({current:cur, new:nu})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('change failed: '+(r.error||r.detail), false); return; }
+      toast('password updated', true);
+    },
+    {inputs:[{placeholder:'current password',type:'password'},
+             {placeholder:'new password (8+ chars)',type:'password'},
+             {placeholder:'type it again',type:'password'}],
+     mustMatch:true, matchPair:[1,2], confirmLabel:'change'});
+}
+// logged-out self-service — mails a reset link (dev shows it inline)
+function forgotPw(){
+  modal('reset password',
+    'a reset link gets emailed — when no SMTP is configured ' +
+    'the link appears right here.',
+    async email=>{
+      const r = await fetch('/api/auth/forgot',{method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({username:email})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error){ $('lmsg').textContent = r.error; return; }
+      $('lmsg').innerHTML = esc(r.message||'reset link sent') +
+        (r.dev_reset
+         ? ` — <a href="${esc(r.dev_reset)}" ` +
+           `style="color:var(--accent)">reset now</a>` : '');
+    },
+    {input:'your email', confirmLabel:'send link'});
 }
 
 // staged facts persist across logouts — offer resume or discard

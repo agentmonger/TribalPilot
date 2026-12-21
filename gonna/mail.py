@@ -17,19 +17,16 @@ def confirm_link(token: str) -> str:
     return f"{config.BASE_URL}/api/auth/confirm?token={token}"
 
 
-def send_confirmation(to: str, token: str) -> str | None:
-    """Send the confirm email. Returns None when mail was sent, or the
-    link itself when SMTP isn't configured (dev fallback)."""
-    link = confirm_link(token)
-    if not config.SMTP_HOST:
-        return link
+def reset_link(token: str) -> str:
+    return f"{config.BASE_URL}/api/auth/reset?token={token}"
+
+
+def _send(to: str, subject: str, body: str) -> None:
     msg = EmailMessage()
     msg["From"] = config.SMTP_FROM or "gonna@localhost"
     msg["To"] = to
-    msg["Subject"] = "Confirm your gonna account"
-    msg.set_content(
-        "Confirm your gonna expert account — open this link:\n\n"
-        f"{link}\n\nIf you didn't sign up, ignore this email.\n")
+    msg["Subject"] = subject
+    msg.set_content(body)
     # 465 is implicit TLS (SMTP_SSL); other ports are plain then
     # upgraded via STARTTLS when GONNA_SMTP_TLS is on
     ssl = config.SMTP_PORT == 465
@@ -40,4 +37,28 @@ def send_confirmation(to: str, token: str) -> str | None:
         if config.SMTP_USER:
             s.login(config.SMTP_USER, config.SMTP_PASS)
         s.send_message(msg)
+
+
+def send_reset(to: str, token: str) -> str | None:
+    """Send the password-reset email. Returns None when mail was sent,
+    or the link itself when SMTP isn't configured (dev fallback)."""
+    link = reset_link(token)
+    if not config.SMTP_HOST:
+        return link
+    _send(to, "Reset your gonna password",
+          "Someone asked for a gonna password reset for this address —"
+          "\nopen this link to set a new one:\n\n"
+          f"{link}\n\nIf it wasn't you, ignore this email.\n")
+    return None
+
+
+def send_confirmation(to: str, token: str) -> str | None:
+    """Send the confirm email. Returns None when mail was sent, or the
+    link itself when SMTP isn't configured (dev fallback)."""
+    link = confirm_link(token)
+    if not config.SMTP_HOST:
+        return link
+    _send(to, "Confirm your gonna account",
+          "Confirm your gonna expert account — open this link:\n\n"
+          f"{link}\n\nIf you didn't sign up, ignore this email.\n")
     return None

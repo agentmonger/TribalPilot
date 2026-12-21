@@ -82,12 +82,16 @@ REPO_FILES = _env("GONNA_REPO_FILES", "8")            # files per glob
 
 # --- security ---
 PBKDF2_ITERS = _env("GONNA_PBKDF2_ITERS", "60000")
-# bootstrap identities — superadmins sign up + log in like anyone;
-# this set grants them project creation + admin-on-everything.
-# Lowercased because usernames are lowered at signup.
+# bootstrap identities — superadmins are auto-provisioned with the
+# default password on first open; this set grants them project
+# creation + admin-on-everything. Lowercased (usernames are lowered).
 SUPERADMINS = {e.strip().lower()
                for e in os.getenv("GONNA_SUPERADMINS", "").split(",")
                if e.strip()}
+# accounts are provisioned by admins — no public signup. A new
+# account starts on this password and is forced to change it at
+# first login. Set a real one in .env — never ship "changeme".
+DEFAULT_PASSWORD = os.getenv("GONNA_DEFAULT_PASSWORD", "changeme")
 
 # --- org identity + email confirmation ---
 # BASE_URL is used inside confirmation links — set it to whatever

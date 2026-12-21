@@ -54,6 +54,7 @@ class Store:
                 pass_hash   TEXT NOT NULL,
                 confirmed   INTEGER NOT NULL DEFAULT 1,
                 confirm_token TEXT,
+                must_change_pw INTEGER NOT NULL DEFAULT 0,
                 created_at  TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS staged(
                 sid         TEXT NOT NULL,
@@ -235,6 +236,11 @@ class Store:
             self.db.execute(
                 "ALTER TABLE users ADD COLUMN confirm_token TEXT")
             self.db.commit()
+        if "must_change_pw" not in cols:
+            self.db.execute(
+                "ALTER TABLE users ADD COLUMN must_change_pw"
+                " INTEGER NOT NULL DEFAULT 0")
+            self.db.commit()
         # categories are matched case-sensitively in queries — older
         # rows may carry "Commands" vs "commands"; fold them together.
         # The WHERE keeps clean DBs from taking a write txn per open —
@@ -272,6 +278,14 @@ class Store:
         # (open) so the offline floor / detection misses can land
         self.add_app("unattributed", {"system": True})
         self.db.commit()
+        self._bootstrap_superadmins()
+
+    def _bootstrap_superadmins(self):
+        """No public signup → configured superadmins get a real account
+        here, forced to change the default password at first login."""
+        for email in sorted(config.SUPERADMINS):
+            self.create_user(email, config.DEFAULT_PASSWORD,
+                             must_change_pw=True)
 
     # ---- apps ----
     def add_app(self, name: str, meta: dict | None = None,
@@ -425,10 +439,11 @@ class Store:
 
     # ---- users ----
     def create_user(self, username: str, password: str,
-                    confirm_token: str | None = None) -> bool:
+                    confirm_token: str | None = None,
+                    must_change_pw: bool = False) -> bool:
         """confirm_token set → account starts unconfirmed until the
-        emailed link is hit. None → confirmed immediately
-        (tests / seeded accounts)."""
+        emailed link is hit (legacy path — signup is gone).
+        must_change_pw → first login forces a password change."""
         salt = os.urandom(16).hex()
         iters = config.PBKDF2_ITERS
         h = hashlib.pbkdf2_hmac("sha256", password.encode(),
@@ -438,13 +453,46 @@ class Store:
         try:
             self.db.execute(
                 "INSERT INTO users(username, pass_hash, confirmed,"
-                " confirm_token, created_at) VALUES(?,?,?,?,?)",
+                " confirm_token, must_change_pw, created_at)"
+                " VALUES(?,?,?,?,?,?)",
                 (username.lower(), f"{iters}${salt}${h}",
-                 0 if confirm_token else 1, confirm_token, _now()))
+                 0 if confirm_token else 1, confirm_token,
+                 1 if must_change_pw else 0, _now()))
             self.db.commit()
             return True
         except sqlite3.IntegrityError:
             return False
+
+    _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+    def provision_user(self, username: str) -> bool:
+        """Admin-added account: confirmed immediately, starts on the
+        default password with a forced change at first login.
+        Returns False on a bad or already-registered email."""
+        if not self._EMAIL.match(username):
+            return False
+        return self.create_user(username, config.DEFAULT_PASSWORD,
+                                must_change_pw=True)
+
+    def needs_pw_change(self, username: str) -> bool:
+        r = self.db.execute(
+            "SELECT must_change_pw FROM users WHERE username=?",
+            (username.lower(),)).fetchone()
+        return bool(r and r["must_change_pw"])
+
+    def set_password(self, username: str, password: str) -> bool:
+        """Rehash + clear the forced-change flag + confirm — a user
+        who reset or changed their password is fully live."""
+        salt = os.urandom(16).hex()
+        iters = config.PBKDF2_ITERS
+        h = hashlib.pbkdf2_hmac("sha256", password.encode(),
+                                salt.encode(), iters).hex()
+        cur = self.db.execute(
+            "UPDATE users SET pass_hash=?, must_change_pw=0,"
+            " confirmed=1, confirm_token=NULL WHERE username=?",
+            (f"{iters}${salt}${h}", username.lower()))
+        self.db.commit()
+        return cur.rowcount > 0
 
     def check_user(self, username: str, password: str) -> str:
         """Returns "ok" | "unconfirmed" | "bad"."""
