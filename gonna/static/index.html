@@ -24,15 +24,10 @@
                         pointer-events:none; }
   .maptools { position:absolute; top:10px; left:10px; z-index:5;
               display:flex; flex-wrap:wrap; gap:6px; width:min(360px,70%); }
-  /* project chips — filter + color legend in one */
-  .pchips { flex-basis:100%; display:flex; flex-wrap:wrap; gap:5px; }
-  .pchip { display:inline-flex; align-items:center; gap:5px;
-           color:var(--muted); }
-  .pchip .cdot { width:8px; height:8px; border-radius:50%;
-           background:currentColor; display:inline-block; }
-  .pchip.on { color:var(--text); border-color:var(--pc,var(--accent));
-           background:#1a2438; }
-  .pchip:hover { color:var(--text); }
+  /* project dropdown — sits left of the find-app box, same styling */
+  .pselect { flex:none; width:118px; background:#0d141f;
+             border:1px solid #26314a; border-radius:6px; color:var(--text);
+             font-size:12px; padding:7px 4px; }
   .maptools .asearch { flex:1; }
   .maptools button { flex:none; font-size:12px; padding:6px 10px;
                      border:1px solid #26314a; border-radius:6px;
@@ -272,9 +267,9 @@
 <section id="view-ask">
   <div class="mapfull" id="mapfull-ask">
     <div class="maptools">
+      <select class="pselect hidden" id="psel-ask" onchange="setProj(this.value)"></select>
       <input class="asearch" id="asearch-ask" placeholder="find app…"
         oninput="setQuery(this.value)">
-      <div class="pchips" id="pchips-ask"></div>
     </div>
     <button class="mapreset" title="reset layout — back to the original map"
             onclick="refitMaps()">⟳</button>
@@ -301,11 +296,11 @@
 <section id="view-feed" class="hidden">
   <div class="mapfull" id="mapfull-feed">
     <div class="maptools">
+      <select class="pselect hidden" id="psel-feed" onchange="setProj(this.value)"></select>
       <input class="asearch" id="asearch-feed" placeholder="find app…"
         oninput="setQuery(this.value)">
       <button class="newapp hidden" id="newapp-btn" onclick="newApp()"
         title="register a new application">+ new app</button>
-      <div class="pchips" id="pchips-feed"></div>
     </div>
     <button class="mapreset" title="reset layout — back to the original map"
             onclick="refitMaps()">⟳</button>
@@ -414,24 +409,22 @@ const projOf = a => (lastGraph.projects||{})[a] || '';
 const projColor = p => p
   ? `hsl(${appHue('P:'+p)},65%,55%)`
   : 'hsl(215,12%,45%)';
-// chip filter — '' = everything; chips double as the color legend
+// project dropdown filter — '' = all projects; hidden until a second
+// project exists so a small registry keeps the toolbar minimal
 let projFilter = '';
 function setProj(p){ projFilter = p; renderMaps(); }
-function renderProjChips(){
+function renderProjSelect(){
   const projs = [...new Set(Object.values(lastGraph.projects||{}))]
     .sort((a,b)=>(a||'~').localeCompare(b||'~'));
-  const html = projs.length>1
-    ? `<button class="pchip ${projFilter===''?'on':''}" ` +
-      `onclick="setProj('')">all</button>` +
-      projs.map(p=>
-        `<button class="pchip ${projFilter===p?'on':''}" ` +
-        `style="--pc:${projColor(p)}" ` +
-        `onclick="setProj('${esc(p)}')">` +
-        `<span class="cdot" style="color:${projColor(p)}"></span>` +
-        `${esc(p||'open')}</button>`).join('')
-    : '';
-  ['pchips-ask','pchips-feed'].forEach(id=>{
-    const e = $(id); if(e) e.innerHTML = html; });
+  const html = `<option value="">all projects</option>` +
+    projs.map(p=>
+      `<option value="${esc(p)}" ${projFilter===p?'selected':''}>` +
+      `${esc(p||'open')}</option>`).join('');
+  ['psel-ask','psel-feed'].forEach(id=>{
+    const e = $(id); if(!e) return;
+    e.innerHTML = html;
+    e.classList.toggle('hidden', projs.length<2);
+  });
 }
 // map search — one query shared by both tabs; the best match gets
 // pinned to the stage center, non-matches dim
@@ -453,6 +446,7 @@ function setQuery(v){
 // typos and skipped chars still find the app: 'ordr' → order-api,
 // 'pyu' → pay-ui, 'oa' → order-api via the OA badge
 function appMatch(name){
+  if(projFilter!=='' && projOf(name)!==projFilter) return false;
   const q = appQuery.trim().toLowerCase();
   if(!q) return true;
   const n = name.toLowerCase();
@@ -467,7 +461,7 @@ async function loadAppNodes(){
     .catch(()=>({apps:[],links:{},projects:{}}));
   lastGraph = {apps:g.apps||[], links:g.links||{},
                projects:g.projects||{}};
-  renderProjChips();
+  renderProjSelect();
   renderMaps();
 }
 // pinned context bar — which app this pane's session is on; sits
