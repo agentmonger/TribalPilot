@@ -13,7 +13,7 @@ project is dual-licensed).
 docker compose up -d --build        # http://localhost:8200
 ```
 
-Requires Ollama on the host with `llama3.1:8b` pulled — the container
+Needs an LLM endpoint — Ollama on the host is the default; the container
 reaches it via `host.docker.internal`. `TRIBALPILOT_AGENT=off` disables
 all agent calls (fallback mode; tests set this automatically).
 
@@ -23,7 +23,7 @@ Every runtime knob is a `TRIBALPILOT_*` env var — copy `.env.example` to
 ## Before you open a PR
 
 ```bash
-python -m pytest tests/ -q          # never touches Ollama
+python -m pytest tests/ -q          # never touches an LLM
 node --check tribalpilot/static/app.js   # if you touched the shared JS
 ```
 
@@ -39,7 +39,7 @@ node --check tribalpilot/static/app.js   # if you touched the shared JS
 ## Reporting bugs & requesting features
 
 - **Bugs**: open an issue with repro steps, expected vs actual behavior,
-  and your environment (OS, Python version, Ollama model).
+  and your environment (OS, Python version, LLM provider/model).
 - **Features**: open an issue or GitHub Discussion first so we can agree
   on direction before you write code.
 - **Security**: do NOT open a public issue — see `SECURITY.md`.

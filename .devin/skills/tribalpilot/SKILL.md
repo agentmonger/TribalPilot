@@ -1,6 +1,6 @@
 ---
 name: tribalpilot
-description: How to run, configure, and navigate the TribalPilot two-agent ops-assistant app (FastAPI + LangGraph + Ollama) on this machine.
+description: How to run, configure, and navigate the TribalPilot two-agent ops-assistant app (FastAPI + LangGraph, any LLM) on this machine.
 ---
 
 # TribalPilot
@@ -17,13 +17,13 @@ cd ~/CascadeProjects/tribalpilot
 docker compose up -d --build      # http://localhost:8200
 ```
 
-Requires Ollama on the host with `llama3.1:8b` pulled; the container
+Needs an LLM — Ollama on the host is the default; the container
 reaches it via `host.docker.internal`.
 
 ## Configure
 
 Copy `.env.example` → `.env`, edit, `docker compose up -d`. All knobs
-are `TRIBALPILOT_*` vars expanded by compose: LLM (`TRIBALPILOT_OLLAMA`,
+are `TRIBALPILOT_*` vars expanded by compose: LLM (`TRIBALPILOT_LLM_PROVIDER`/`BASE_URL`/`API_KEY`,
 `TRIBALPILOT_MODEL`, `TRIBALPILOT_AGENT=off`), budgets (`TRIBALPILOT_AGENT_STEPS`,
 `TRIBALPILOT_AGENT_SECS` for ask; `TRIBALPILOT_INTAKE_STEPS`, `TRIBALPILOT_INTAKE_SECS`
 for doc uploads — intake gets more room), whisper (`TRIBALPILOT_WHISPER`), storage (`TRIBALPILOT_DB`,
@@ -32,7 +32,7 @@ for doc uploads — intake gets more room), whisper (`TRIBALPILOT_WHISPER`), sto
 ## Test
 
 ```sh
-python -m pytest          # TRIBALPILOT_AGENT=off is set in conftest — never hits Ollama
+python -m pytest          # TRIBALPILOT_AGENT=off is set in conftest — never hits an LLM
 ```
 
 ## Verify live

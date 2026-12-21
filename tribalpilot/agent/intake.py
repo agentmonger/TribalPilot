@@ -40,7 +40,7 @@ def feed(text: str, store: Store, llm, source: str = "expert",
         fid = store.save_fact("unattributed", "notes",
                               {"text": text[:config.SNIP_CHARS]}, source)
         return {"reply": "agent offline — stored raw note "
-                         f"#{fid}; teach again when Ollama is up",
+                         f"#{fid}; teach again when the model is back",
                 "saved": [{"id": fid, "category": "notes"}]}
     tools = intake_tools(store, source, staged=staged)
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
@@ -83,7 +83,7 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
                 {"text": text[:config.SNIP_CHARS]}, source)
             yield {"type": "answer",
                    "text": "agent offline — stored raw note "
-                           f"#{fid}; teach again when Ollama is up",
+                           f"#{fid}; teach again when the model is back",
                    "tools_used": [],
                    "saved": [{"id": fid, "category": "notes"}]}
         return

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import os
 
-os.environ["TRIBALPILOT_AGENT"] = "off"   # never hit Ollama in tests
+os.environ["TRIBALPILOT_AGENT"] = "off"   # never hit an LLM in tests
 
 import pytest
 

@@ -37,8 +37,8 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger(__name__)
 
 app = FastAPI(title="TribalPilot", version="0.1.0")
-log.info("store: %s | uploads: %s | model: %s",
-         DB_FILE, UPLOADS_DIR, config.MODEL)
+log.info("store: %s | uploads: %s | llm: %s/%s",
+         DB_FILE, UPLOADS_DIR, config.LLM_PROVIDER, config.MODEL)
 
 
 def _ctx() -> Store:

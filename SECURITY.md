@@ -42,7 +42,7 @@ until we've shipped a fix or mutually agreed on a timeline.
 
 TribalPilot holds user accounts + bearer tokens (`X-TribalPilot-Token`),
 SMTP credentials, an org's private app knowledge, and connects to a
-local LLM (Ollama). We especially care about reports involving:
+locally-hosted LLM. We especially care about reports involving:
 
 - Credential, token, or registry-data leakage (logs, error messages,
   SSE streams, browser storage)

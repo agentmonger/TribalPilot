@@ -13,7 +13,7 @@ def test_embedded_call_promotion():
     ) == [("save_fact", {"app": "app1", "category": "notes",
                         "data": {"text": "x"}})]
     assert embedded_call("plain reply") == []
-    # several calls in one blob (the llama3.1 failure mode)
+    # several calls in one blob (a small-model failure mode)
     assert embedded_call(
         '{"name":"save_fact","parameters":{"app":"a","category":"c",'
         '"data":{}}}{"name":"list_apps","parameters":{}}'

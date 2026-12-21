@@ -3,9 +3,9 @@
 """One LangGraph loop, shared by both agents.
 
 agent node (llm + tools bound) ↔ ToolNode — loops while the model
-keeps calling tools, ends on a plain text message. llama3.1's text-
-emitted tool calls are promoted via embedded_call so the loop keeps
-turning instead of leaking JSON blobs to the user.
+keeps calling tools, ends on a plain text message. Small models'
+text-emitted tool calls are promoted via embedded_call so the loop
+keeps turning instead of leaking JSON blobs to the user.
 """
 
 from __future__ import annotations

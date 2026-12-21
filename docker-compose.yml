@@ -1,5 +1,7 @@
-# tribalpilot — agentic ops assistant (Llama + LangGraph).
-# Agents reach the host's Ollama via host.docker.internal.
+# tribalpilot — agentic ops assistant (LangGraph, any LLM).
+# The LLM endpoint defaults to an Ollama server on the host reached
+# via host.docker.internal; set TRIBALPILOT_LLM_* in .env for any
+# OpenAI-compatible or Anthropic provider instead.
 # TRIBALPILOT_AGENT=off runs without any LLM (fallback mode).
 #
 # All org config lives in .env (see .env.example) — compose expands
@@ -12,7 +14,9 @@ services:
     environment:
       TRIBALPILOT_DB: ${TRIBALPILOT_DB:-/data/tribalpilot.db}
       TRIBALPILOT_UPLOADS: ${TRIBALPILOT_UPLOADS:-/data/uploads}
-      TRIBALPILOT_OLLAMA: ${TRIBALPILOT_OLLAMA:-http://host.docker.internal:11434}
+      TRIBALPILOT_LLM_PROVIDER: ${TRIBALPILOT_LLM_PROVIDER:-ollama}
+      TRIBALPILOT_LLM_BASE_URL: ${TRIBALPILOT_LLM_BASE_URL:-}
+      TRIBALPILOT_LLM_API_KEY: ${TRIBALPILOT_LLM_API_KEY:-}
       TRIBALPILOT_MODEL: ${TRIBALPILOT_MODEL:-llama3.1:8b}
       TRIBALPILOT_WHISPER: ${TRIBALPILOT_WHISPER:-base}
       TRIBALPILOT_AGENT: ${TRIBALPILOT_AGENT:-}

@@ -5,6 +5,24 @@ All notable changes to TribalPilot. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **LLM is provider-agnostic** — `TRIBALPILOT_LLM_PROVIDER` picks
+  `ollama` (default), `openai` (any OpenAI-compatible endpoint:
+  OpenAI, Azure, vLLM, LiteLLM…), or `anthropic`; endpoint and key
+  via `TRIBALPILOT_LLM_BASE_URL` / `TRIBALPILOT_LLM_API_KEY`
+- **Breaking config rename** — `TRIBALPILOT_OLLAMA` is gone; set
+  `TRIBALPILOT_LLM_BASE_URL` instead (unset keeps the per-provider
+  default: localhost / host.docker.internal for ollama)
+
+### Added
+
+- Package-wide `logging` — startup config line, warnings on degraded
+  paths (bad env value, clone/SMTP/LLM failures), exceptions at error
+  boundaries; the LLM health ping logs transitions only
+- Landing-page nav carries a `← agentmonger` breadcrumb to the
+  umbrella hub at agentmonger.com
+
 ## [v0.1.0] — 2026-12-21
 
 First public release. AGPL-3.0.

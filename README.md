@@ -4,7 +4,8 @@
 [![CI](https://github.com/agentmonger/TribalPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/agentmonger/TribalPilot/actions/workflows/ci.yml)
 
 A two-agent system that learns one app from an expert and answers
-questions about it — Llama (Ollama) + LangGraph do all the thinking;
+questions about it — any LLM (Ollama, OpenAI-compatible, Claude) +
+LangGraph does all the thinking;
 code is only persistence, tools, HTTP, and UI.
 
 - **Intake agent** — a signed-in expert teaches via chat, voice,
@@ -23,9 +24,12 @@ code is only persistence, tools, HTTP, and UI.
 docker compose up -d --build   # http://localhost:8200
 ```
 
-Requires Ollama on the host with `llama3.1:8b` pulled; the container
-reaches it via `host.docker.internal`. `TRIBALPILOT_AGENT=off` disables
-all agent calls (fallback mode — feeds are stored raw).
+By default the container reaches an Ollama server on the host via
+`host.docker.internal` (pull `llama3.1:8b`). Any OpenAI-compatible or
+Anthropic endpoint works instead — set `TRIBALPILOT_LLM_PROVIDER`,
+`TRIBALPILOT_LLM_BASE_URL`, `TRIBALPILOT_LLM_API_KEY`.
+`TRIBALPILOT_AGENT=off` disables all agent calls (fallback mode —
+feeds are stored raw).
 
 ## Configure
 
@@ -33,7 +37,7 @@ Every runtime knob is a `TRIBALPILOT_*` env var. Copy `.env.example` to
 `.env`, edit it, and `docker compose up -d` — compose expands it
 automatically:
 
-- **LLM** — `TRIBALPILOT_OLLAMA`, `TRIBALPILOT_MODEL`, `TRIBALPILOT_WHISPER`
+- **LLM** — `TRIBALPILOT_LLM_PROVIDER`, `TRIBALPILOT_LLM_BASE_URL`, `TRIBALPILOT_LLM_API_KEY`, `TRIBALPILOT_MODEL`, `TRIBALPILOT_WHISPER`
 - **Storage** — `TRIBALPILOT_DB`, `TRIBALPILOT_UPLOADS`, `TRIBALPILOT_PORT`
 - **Email** — `TRIBALPILOT_BASE_URL` (baked into confirm links) +
   `TRIBALPILOT_SMTP_*` (host/port/user/pass/from/TLS; 587 STARTTLS and
@@ -50,7 +54,7 @@ shows the link directly (dev mode).
 
 ```sh
 pip install -e ".[dev]"
-python -m pytest          # never touches Ollama
+python -m pytest          # never touches an LLM
 ```
 
 ## Demo + roadmap
@@ -86,5 +90,5 @@ via the GitHub profile.
 
 ## Attribution
 
-Built with [Llama](https://www.llama.com/) (via Ollama),
-subject to the Llama Community License.
+Bring your own LLM — Ollama (default), any OpenAI-compatible
+endpoint, or Claude. Model choice and its license are yours.

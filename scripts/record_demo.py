@@ -178,7 +178,7 @@ def run():
         # ---- title ----
         page.goto(BASE)
         beat(page, "TribalPilot — an ops assistant that learns your apps, "
-                   "running fully local on Llama", 4)
+                   "running on your own model", 4)
 
         # ---- the structure, narrated over the map ----
         beat(page, "It starts with structure — the admin creates "

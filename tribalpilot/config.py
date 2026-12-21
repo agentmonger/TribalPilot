@@ -46,8 +46,10 @@ DB_FILE = Path(_ostr("DB", ROOT / "tribalpilot.db"))
 UPLOADS_DIR = Path(_ostr("UPLOADS", ROOT / "uploads"))
 STATIC = Path(__file__).resolve().parent / "static"
 
-# --- LLM (Ollama) ---
-OLLAMA_URL = _ostr("OLLAMA", "http://localhost:11434").rstrip("/")
+# --- LLM (any provider: ollama | openai-compatible | anthropic) ---
+LLM_PROVIDER = _ostr("LLM_PROVIDER", "ollama").lower()
+LLM_BASE_URL = _ostr("LLM_BASE_URL", "").rstrip("/")   # empty = provider default
+LLM_API_KEY = _get("LLM_API_KEY") or None    # "" → None so SDK env-var fallbacks still work
 MODEL = _ostr("MODEL", "llama3.1:8b")
 AGENT_OFF = _ostr("AGENT", "").lower() == "off"
 AGENT_MAX_STEPS = _env("AGENT_STEPS", "10")
