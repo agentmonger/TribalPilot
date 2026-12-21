@@ -48,9 +48,19 @@ STATIC = Path(__file__).resolve().parent / "static"
 
 # --- LLM (any provider: ollama | openai-compatible | anthropic) ---
 LLM_PROVIDER = _ostr("LLM_PROVIDER", "ollama").lower()
-LLM_BASE_URL = _ostr("LLM_BASE_URL", "").rstrip("/")   # empty = provider default
+# generic override wins; TRIBALPILOT_LLM_<PROVIDER>_BASE_URL supplies
+# the per-provider default (compose sets host.docker.internal for
+# ollama); empty hands the adapter its own SDK default
+LLM_BASE_URL = _ostr("LLM_BASE_URL", "").rstrip("/")
+LLM_PROVIDER_BASE = _ostr(f"LLM_{LLM_PROVIDER.upper()}_BASE_URL",
+                        "").rstrip("/")
 LLM_API_KEY = _get("LLM_API_KEY") or None    # "" → None so SDK env-var fallbacks still work
-MODEL = _ostr("MODEL", "llama3.1:8b")
+# same layering: TRIBALPILOT_MODEL wins, then the provider-scoped
+# TRIBALPILOT_LLM_<PROVIDER>_MODEL, then the built-in default —
+# which only suits the default provider (prompts are tuned on it)
+MODEL = (_get("MODEL")
+         or _get(f"LLM_{LLM_PROVIDER.upper()}_MODEL")
+         or "llama3.1:8b")
 AGENT_OFF = _ostr("AGENT", "").lower() == "off"
 AGENT_MAX_STEPS = _env("AGENT_STEPS", "10")
 AGENT_MAX_SECS = _env("AGENT_SECS", "90", float)

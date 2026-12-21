@@ -25,33 +25,10 @@ from __future__ import annotations
 import json
 import logging
 import time
-import urllib.request
 
 from .. import config
 
 log = logging.getLogger(__name__)
-
-def _default_base(provider: str) -> str:
-    """Provider endpoint used when TRIBALPILOT_LLM_BASE_URL is unset."""
-    if provider == "ollama":
-        # inside the container the host's server is reached via the
-        # gateway alias (compose maps host.docker.internal); on bare
-        # metal it's plain localhost
-        from pathlib import Path
-        if Path("/.dockerenv").exists():
-            return "http://host.docker.internal:11434"
-        return "http://localhost:11434"
-    if provider == "openai":
-        return "https://api.openai.com/v1"
-    return ""                          # anthropic: SDK default
-
-# cheap GET endpoints used by the health ping; providers without a
-# free probe (anthropic) are assumed up — a bad key surfaces on the
-# first real call and is logged there
-_PROBES = {
-    "ollama": "/api/tags",
-    "openai": "/models",
-}
 
 
 def _adapter(mod: str, provider: str):
@@ -71,17 +48,15 @@ def _adapter(mod: str, provider: str):
 def _chat_model(provider: str, model: str, base: str,
                 key: str | None):
     kw = {"model": model, "temperature": config.TEMPERATURE}
+    if base:
+        kw["base_url"] = base
     if provider == "ollama":
         return _adapter("langchain_ollama", provider) \
-            .ChatOllama(base_url=base, **kw)
+            .ChatOllama(**kw)
     if provider == "anthropic":
-        if base:
-            kw["base_url"] = base
         return _adapter("langchain_anthropic", provider) \
             .ChatAnthropic(api_key=key, **kw)
     if provider == "openai":
-        if base:
-            kw["base_url"] = base
         return _adapter("langchain_openai", provider) \
             .ChatOpenAI(api_key=key, **kw)
     raise ValueError(
@@ -94,7 +69,7 @@ class AgentLLM:
                  model: str | None = None):
         self.provider = config.LLM_PROVIDER
         self.base = (base or config.LLM_BASE_URL
-                     or _default_base(self.provider)).rstrip("/")
+                     or config.LLM_PROVIDER_BASE).rstrip("/")
         self.model = model or config.MODEL
         self.llm = _chat_model(self.provider, self.model, self.base,
                                config.LLM_API_KEY)
@@ -105,27 +80,21 @@ class AgentLLM:
     def up(self) -> bool:
         if config.AGENT_OFF:
             return False
-        probe = _PROBES.get(self.provider)
-        if probe is None:
-            return True
         if time.time() - self._up_at < config.HEALTH_SECS:
             return bool(self._up)
         try:
-            req = urllib.request.Request(self.base + probe)
-            if config.LLM_API_KEY:
-                req.add_header("Authorization",
-                               f"Bearer {config.LLM_API_KEY}")
-            with urllib.request.urlopen(
-                    req, timeout=config.HEALTH_TIMEOUT) as r:
-                up = r.status == 200
-        except (OSError, ValueError):
+            self.llm.invoke("ping")    # provider-agnostic probe — a
+            up = True                  # tiny call, no endpoint needed
+        except Exception:
             up = False
         if up != self._up:       # log transitions only, not every poll
             if up:
-                log.info("llm reachable at %s", self.base)
+                log.info("llm reachable: %s %s",
+                         self.provider, self.model)
             else:
-                log.warning("llm unreachable at %s — "
-                            "agent answers degraded", self.base)
+                log.warning("llm unreachable: %s %s — "
+                            "agent answers degraded",
+                            self.provider, self.model)
         self._up = up
         self._up_at = time.time()
         return self._up
