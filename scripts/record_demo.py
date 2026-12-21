@@ -58,20 +58,31 @@ def beat(page, text, secs=2.5):
     time.sleep(secs)
 
 
-# amber ring over an element's bounding rect — draws on document.body
-# so re-renders can't wipe it mid-pulse
+# amber ring over an element — re-pins to the element's rect every
+# frame so streaming answers, auto-scroll and map animation can't
+# leave it behind mid-pulse
 FOCUS_JS = """(el, ms) => {
-  const r = el.getBoundingClientRect();
-  if (!r.width && !r.height) return;
   const ring = document.createElement('div');
-  ring.style.cssText = `position:fixed;left:${r.left - 5}px;top:${r.top - 5}px;`
-    + `width:${r.width + 10}px;height:${r.height + 10}px;z-index:99998;`
-    + 'pointer-events:none;border-radius:12px;'
+  ring.style.cssText = 'position:fixed;z-index:99998;pointer-events:none;'
+    + 'border-radius:12px;'
     + 'box-shadow:0 0 0 3px rgba(251,191,36,.95),0 0 22px rgba(251,191,36,.5);'
     + 'opacity:0;transition:opacity .2s ease-out';
   document.body.appendChild(ring);
+  let alive = true;
+  const place = () => {
+    if (!alive || !el.isConnected) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    ring.style.left = (r.left - 5) + 'px';
+    ring.style.top = (r.top - 5) + 'px';
+    ring.style.width = (r.width + 10) + 'px';
+    ring.style.height = (r.height + 10) + 'px';
+    requestAnimationFrame(place);
+  };
+  requestAnimationFrame(place);
   requestAnimationFrame(() => { ring.style.opacity = '1'; });
   setTimeout(() => {
+    alive = false;
     ring.style.opacity = '0';
     setTimeout(() => ring.remove(), 250);
   }, ms);

@@ -100,6 +100,31 @@ def narrate(caps, wav_dir):
         return _sapi_narrate(caps, wav_dir)
 
 
+def fit_filters(tracks, end, ff):
+    """Per-track filter strings that keep narrations inside their
+    window [t, next_caption_t). A caption whose audio would overrun
+    into the next one is sped up (<=1.35x) then hard-trimmed with a
+    tail fade — amix alone happily overlaps them."""
+    frags = []
+    for i, (t, w) in enumerate(tracks):
+        nxt = tracks[i + 1][0] if i + 1 < len(tracks) else end
+        window = max(0.6, nxt - t - 0.15)
+        d = duration_of(ff, w)
+        chain = []
+        if d > window:
+            f = min(d / window, 1.35)
+            chain.append(f"atempo={f:.3f}")
+            d /= f
+        if d > window:
+            chain.append(
+                f"atrim=0:{window:.3f},"
+                f"afade=t=out:st={window - 0.25:.3f}:d=0.25")
+        ms = int(t * 1000)
+        chain.append(f"adelay={ms}|{ms}")
+        frags.append(f"[{i + 1}:a]" + ",".join(chain) + f"[a{i}]")
+    return ";".join(frags)
+
+
 def main():
     take = Path(sys.argv[1] if len(sys.argv) > 1 else "demo-take")
     out = Path(sys.argv[2] if len(sys.argv) > 2
@@ -145,11 +170,14 @@ def main():
     cmd = [ff, "-y", "-i", str(trimmed)]
     for _, w in tracks:
         cmd += ["-i", str(w)]
-    fc = ";".join(
-        f"[{i+1}:a]adelay={int(t*1000)}|{int(t*1000)}[a{i}]"
-        for i, (t, _) in enumerate(tracks))
+    trim_dur = duration_of(ff, trimmed)
+    fc = fit_filters(tracks, trim_dur, ff)
+    # aresample+atrim: amix can emit a NOPTS tail packet that the mp4
+    # muxer rejects ("non monotonically increasing dts"); normalize
+    # and bound the mix to the video length
     fc += (";" + "".join(f"[a{i}]" for i in range(len(tracks)))
-           + f"amix=inputs={len(tracks)}:normalize=0[a]")
+           + f"amix=inputs={len(tracks)}:normalize=0"
+           + f",aresample=async=1:first_pts=0,atrim=0:{trim_dur:.3f}[a]")
     cmd += ["-filter_complex", fc, "-map", "0:v", "-map", "[a]",
             "-c:v", "libx264", "-pix_fmt", "yuv420p",
             "-c:a", "aac", str(out)]
