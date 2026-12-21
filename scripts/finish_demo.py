@@ -100,11 +100,55 @@ def narrate(caps, wav_dir):
         return _sapi_narrate(caps, wav_dir)
 
 
+def compute_pads(tracks, end, ff, gap=0.35, lead=0.12):
+    """Narrations must not overlap: where a track would overrun into
+    the next caption, insert a freeze-frame pad just before that
+    caption instead of speeding the voice. Returns updated track
+    times (shifted by earlier pads) + [(t, secs)] pad points."""
+    pads = []
+    shift = 0.0
+    out = []
+    for i, (t, w) in enumerate(tracks):
+        d = duration_of(ff, w)
+        t += shift
+        nxt = (tracks[i + 1][0] + shift) if i + 1 < len(tracks) else end
+        over = t + d + gap - nxt
+        if over > 0:
+            pads.append((min(nxt - lead, t + d - 0.05), over))
+            shift += over
+        out.append((t, w))
+    return out, pads
+
+
+def build_padded(ff, src, end, pads, dst):
+    """Clone-hold the frame before each pad point — split into
+    segments at the freeze times, tpad-clone the tail of each
+    segment that precedes a pad, concat back."""
+    bounds = [0.0] + [f for f, _ in pads] + [end]
+    pad_at = {f: p for f, p in pads}
+    n = len(bounds) - 1
+    parts = [f"[0:v]split={n}" + "".join(f"[s{i}]" for i in range(n))]
+    for i in range(n):
+        a, b = bounds[i], bounds[i + 1]
+        seg = (f"[s{i}]select='between(t,{a:.4f},{b:.4f})',"
+               f"setpts=N/FRAME_RATE/TB")
+        if b in pad_at:
+            # stop_duration is seconds (stop= is a frame count!)
+            seg += (f",tpad=stop_mode=clone:"
+                    f"stop_duration={pad_at[b]:.3f}")
+        parts.append(seg + f"[v{i}]")
+    parts.append("".join(f"[v{i}]" for i in range(n))
+                 + f"concat=n={n}:v=1:a=0[v]")
+    subprocess.run([ff, "-y", "-i", str(src), "-filter_complex",
+                    ";".join(parts), "-map", "[v]", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(dst)],
+                   check=True, capture_output=True)
+
+
 def fit_filters(tracks, end, ff):
-    """Per-track filter strings that keep narrations inside their
-    window [t, next_caption_t). A caption whose audio would overrun
-    into the next one is sped up (<=1.35x) then hard-trimmed with a
-    tail fade — amix alone happily overlaps them."""
+    """Per-track adelay placement. Padding should have already made
+    room for every track — the atempo/atrim path below is only a
+    safety net for a pathological wav."""
     frags = []
     for i, (t, w) in enumerate(tracks):
         nxt = tracks[i + 1][0] if i + 1 < len(tracks) else end
@@ -167,10 +211,16 @@ def main():
                         str(out)], check=True)
         print(out)
         return
+    trim_dur = duration_of(ff, trimmed)
+    tracks, pads = compute_pads(tracks, trim_dur, ff)
+    if pads:
+        padded = take / "padded.mp4"
+        build_padded(ff, trimmed, trim_dur, pads, padded)
+        trimmed = padded
+        trim_dur += sum(p for _, p in pads)
     cmd = [ff, "-y", "-i", str(trimmed)]
     for _, w in tracks:
         cmd += ["-i", str(w)]
-    trim_dur = duration_of(ff, trimmed)
     fc = fit_filters(tracks, trim_dur, ff)
     # aresample+atrim: amix can emit a NOPTS tail packet that the mp4
     # muxer rejects ("non monotonically increasing dts"); normalize
