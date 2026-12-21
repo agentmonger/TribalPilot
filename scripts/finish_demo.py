@@ -120,6 +120,44 @@ def compute_pads(tracks, end, ff, gap=0.35, lead=0.12):
     return out, pads
 
 
+CARD_BG = "0x0f1419"
+FONT_B = "C\\:/Windows/Fonts/segoeuib.ttf"
+FONT_R = "C\\:/Windows/Fonts/segoeui.ttf"
+
+
+def _text(ff_chain_text):
+    return ff_chain_text.replace("'", "")
+
+
+def make_card(ff, logo, lines, dur, dst):
+    """1280x720 brand card: centered logo + stacked drawtext lines,
+    gentle fade in/out. lines = [(text, size, color, y)]"""
+    txt = ",".join(
+        f"drawtext=fontfile='{FONT_B if s >= 40 else FONT_R}':"
+        f"text='{_text(t)}':fontcolor={c}:fontsize={s}:"
+        f"x=(w-text_w)/2:y={y}"
+        for t, s, c, y in lines)
+    subprocess.run(
+        [ff, "-y", "-f", "lavfi",
+         "-i", f"color=c={CARD_BG}:s=1280x720:d={dur}:r=30",
+         "-i", str(logo),
+         "-filter_complex",
+         f"[1:v]scale=150:-1[logo];"
+         f"[0:v][logo]overlay=(W-w)/2:210[l];[l]{txt},"
+         f"fade=t=in:st=0:d=0.4,fade=t=out:st={dur - 0.5}:d=0.5[v]",
+         "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         str(dst)], check=True, capture_output=True)
+
+
+def concat3(ff, a, b, c, dst):
+    subprocess.run(
+        [ff, "-y", "-i", str(a), "-i", str(b), "-i", str(c),
+         "-filter_complex",
+         "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]",
+         "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         str(dst)], check=True, capture_output=True)
+
+
 def build_padded(ff, src, end, pads, dst):
     """Clone-hold the frame before each pad point — split into
     segments at the freeze times, tpad-clone the tail of each
@@ -218,6 +256,43 @@ def main():
         build_padded(ff, trimmed, trim_dur, pads, padded)
         trimmed = padded
         trim_dur += sum(p for _, p in pads)
+
+    # ---- title + outro cards ----
+    TITLE_DUR, OUTRO_DUR = 3.4, 8.0
+    logo = Path("site/logo-tribalpilot.png")
+    title = take / "title.mp4"
+    outro = take / "outro.mp4"
+    make_card(ff, logo, [
+        ("TribalPilot", 64, "0x4ea1ff", 395),
+        ("your tribal knowledge — captured, verified, queryable",
+         26, "0x7d8aa0", 470),
+    ], TITLE_DUR, title)
+    make_card(ff, logo, [
+        ("TribalPilot", 44, "0x4ea1ff", 400),
+        ("github.com/agentmonger/TribalPilot", 30, "0xdbe4ee", 462),
+        ("AGPL-3.0  ·  local-first  ·  docker compose up",
+         24, "0x7d8aa0", 512),
+        ("teach it from docs — paste Confluence or repo links",
+         22, "0x7d8aa0", 552),
+    ], OUTRO_DUR, outro)
+    video = take / "video.mp4"
+    concat3(ff, title, trimmed, outro, video)
+
+    # shift narrations into final time; outro gets its own beats
+    tracks = [(t + TITLE_DUR, w) for t, w in tracks]
+    extra = narrate([
+        (0, "It trains from your docs too — paste a Confluence or "
+            "repo link in any teach session."),
+        (0, "Star it on GitHub — AGPL, local first, "
+            "one docker compose up."),
+    ], take / "wav_outro")
+    t = TITLE_DUR + trim_dur + 1.0
+    for _, w in extra:
+        tracks.append((t, w))
+        t += duration_of(ff, w) + 0.6
+    trim_dur = TITLE_DUR + trim_dur + OUTRO_DUR
+    trimmed = video
+
     cmd = [ff, "-y", "-i", str(trimmed)]
     for _, w in tracks:
         cmd += ["-i", str(w)]
