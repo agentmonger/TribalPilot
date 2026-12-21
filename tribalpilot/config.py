@@ -16,9 +16,7 @@ from pathlib import Path
 
 
 def _get(name: str) -> str | None:
-    """TRIBALPILOT_* wins; legacy GONNA_* is still honored so .env
-    files written before the rename keep working."""
-    return os.getenv(f"TRIBALPILOT_{name}", os.getenv(f"GONNA_{name}"))
+    return os.getenv(f"TRIBALPILOT_{name}")
 
 
 def _ostr(name: str, default: str) -> str:
