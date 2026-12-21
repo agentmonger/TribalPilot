@@ -6,3 +6,4 @@ uploads/
 *.wav
 demo-take/
 tribalpilot.db
+.wrangler/
