@@ -15,12 +15,15 @@ tool call so the graph keeps looping.
 from __future__ import annotations
 
 import json
+import logging
 import time
 import urllib.request
 
 from langchain_ollama import ChatOllama
 
 from .. import config
+
+log = logging.getLogger(__name__)
 
 
 class AgentLLM:
@@ -31,20 +34,28 @@ class AgentLLM:
         self.llm = ChatOllama(model=self.model, base_url=self.base,
                               temperature=config.TEMPERATURE)
         self._up_at = 0.0
-        self._up = False
+        self._up = None          # tri-state: None until first check —
+                                 # so the first failure logs too
 
     def up(self) -> bool:
         if config.AGENT_OFF:
             return False
         if time.time() - self._up_at < config.HEALTH_SECS:
-            return self._up
+            return bool(self._up)
         try:
             with urllib.request.urlopen(
                     self.base + "/api/tags",
                     timeout=config.HEALTH_TIMEOUT) as r:
-                self._up = r.status == 200
+                up = r.status == 200
         except OSError:
-            self._up = False
+            up = False
+        if up != self._up:       # log transitions only, not every poll
+            if up:
+                log.info("ollama reachable at %s", self.base)
+            else:
+                log.warning("ollama unreachable at %s — "
+                            "agent answers degraded", self.base)
+        self._up = up
         self._up_at = time.time()
         return self._up
 

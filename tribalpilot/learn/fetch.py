@@ -10,6 +10,7 @@ can differ later.
 
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
 import tempfile
@@ -17,6 +18,8 @@ import urllib.request
 from pathlib import Path
 
 from .. import config
+
+log = logging.getLogger(__name__)
 
 
 def kind_of(url: str) -> str:
@@ -63,6 +66,7 @@ def _fetch_repo(url: str) -> str:
                 check=True)
         except (subprocess.CalledProcessError, FileNotFoundError,
                 subprocess.TimeoutExpired) as e:
+            log.warning("clone %s failed: %s", url, e)
             return f"clone failed: {e}"
         out = []
         for pat in ("README*", "*.md", "docs/**/*.md",

@@ -9,9 +9,12 @@ for a short clip.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from .. import config
+
+log = logging.getLogger(__name__)
 
 _MODEL = None
 
@@ -28,6 +31,8 @@ def _model():
             return _orig_open(*a, **kw)
         av.open = _open_compat
         from faster_whisper import WhisperModel
+        log.info("loading whisper model %r (first audio upload)",
+                 config.WHISPER)
         _MODEL = WhisperModel(config.WHISPER,
                               device="cpu", compute_type="int8")
     return _MODEL

@@ -9,10 +9,13 @@ API can hand it back to the UI instead of pretending mail was sent.
 
 from __future__ import annotations
 
+import logging
 import smtplib
 from email.message import EmailMessage
 
 from . import config
+
+log = logging.getLogger(__name__)
 
 
 def confirm_link(token: str) -> str:
@@ -39,6 +42,7 @@ def _send(to: str, subject: str, body: str) -> None:
         if config.SMTP_USER:
             s.login(config.SMTP_USER, config.SMTP_PASS)
         s.send_message(msg)
+    log.info("mail → %s: %s", to, subject)
 
 
 def send_reset(to: str, token: str) -> str | None:
@@ -46,6 +50,7 @@ def send_reset(to: str, token: str) -> str | None:
     or the link itself when SMTP isn't configured (dev fallback)."""
     link = reset_link(token)
     if not config.SMTP_HOST:
+        log.info("no SMTP — reset link for %s returned to caller", to)
         return link
     _send(to, "Reset your TribalPilot password",
           "Someone asked for a TribalPilot password reset for this address —"
@@ -59,6 +64,7 @@ def send_confirmation(to: str, token: str) -> str | None:
     link itself when SMTP isn't configured (dev fallback)."""
     link = confirm_link(token)
     if not config.SMTP_HOST:
+        log.info("no SMTP — confirm link for %s returned to caller", to)
         return link
     _send(to, "Confirm your TribalPilot account",
           "Confirm your TribalPilot expert account — open this link:\n\n"

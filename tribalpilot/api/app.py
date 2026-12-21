@@ -15,6 +15,7 @@ GET  /                            → static chat UI
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 from pathlib import Path
@@ -32,7 +33,12 @@ from ..config import (AGENT_MAX_SECS, DB_FILE, DOC_CHARS,
                       UPLOADS_DIR)
 from ..store import Store
 
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger(__name__)
+
 app = FastAPI(title="TribalPilot", version="0.1.0")
+log.info("store: %s | uploads: %s | model: %s",
+         DB_FILE, UPLOADS_DIR, config.MODEL)
 
 
 def _ctx() -> Store:
@@ -43,7 +49,8 @@ def _llm():
     try:
         from ..agent.llm import get_llm
         return get_llm()
-    except Exception:                                   # noqa: BLE001
+    except Exception as e:                              # noqa: BLE001
+        log.warning("llm unavailable — agent answers off: %s", e)
         return None
 
 
@@ -173,6 +180,7 @@ def forgot_password(req: AuthRequest):
                         "message": "no SMTP configured — reset "
                                    "via this link"}
         except Exception as e:                          # noqa: BLE001
+            log.exception("password-reset mail to %s failed", name)
             return {"error": f"couldn't send reset mail: {e}"}
     return {"ok": True,
             "message": "if that email is registered, a reset "
@@ -401,6 +409,7 @@ async def transcribe_audio(audio: UploadFile = File(...)):
         from ..learn.transcribe import transcribe
         return {"text": transcribe(dest)}
     except Exception as e:                              # noqa: BLE001
+        log.exception("audio transcribe failed")
         return {"error": f"couldn't transcribe audio: {e}"}
     finally:
         dest.unlink(missing_ok=True)   # clips aren't kept

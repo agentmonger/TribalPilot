@@ -10,9 +10,11 @@ changes, no compose edits.
 
 from __future__ import annotations
 
+import logging
 import os
-import sys
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 def _get(name: str) -> str | None:
@@ -33,8 +35,8 @@ def _env(name: str, default: str, cast=int):
     try:
         return cast(v)
     except ValueError:
-        print(f"tribalpilot config: bad {name}={v!r} — using {default}",
-              file=sys.stderr)
+        log.warning("config: bad TRIBALPILOT_%s=%r — using %s",
+                    name, v, default)
         return cast(default)
 
 
