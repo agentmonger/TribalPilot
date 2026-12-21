@@ -917,7 +917,7 @@ async function openMembers(a){
       `<div class="memrow"><span>${esc(m.username)}</span>` +
       `<span class="small">${esc(m.role)}</span>` +
       `<button class="clear" title="remove ${esc(m.username)}" ` +
-      `onclick="delMember('${esc(a)}','${esc(m.username)}')">×</button></div>`
+      `onclick="delMember('${esc(a)}','${esc(m.username)}')">remove</button></div>`
       ).join('')
     : '<div class="small">no members — this app is open to every ' +
       'confirmed user (add one to restrict it)</div>') +
@@ -926,7 +926,8 @@ async function openMembers(a){
     `<select id="mem-role"><option value="editor">editor</option>` +
     `<option value="viewer">viewer</option>` +
     `<option value="admin">admin</option></select>` +
-    `<button class="primary" onclick="addMember('${esc(a)}')">add</button>` +
+    `<button class="primary" ` +
+    `onclick="addMember('${esc(a)}')">add member</button>` +
     `</div>` + userList() +
     `<div class="mbtns"><button class="clear" ` +
     `onclick="closeNov()">close</button></div></div>`;
@@ -947,15 +948,24 @@ async function addMember(a){
   toast(`${username} is now ${role} on ${a}`, true);
   loadAccess(); openMembers(a);
 }
-async function delMember(a, u){
-  const r = await fetch('/api/apps/'+encodeURIComponent(a)+
-    '/members/'+encodeURIComponent(u),
-    {method:'DELETE', headers:authHeaders()})
-    .then(r=>r.json()).catch(e=>({error:String(e)}));
-  if(r.error || r.detail){
-    toast('remove failed: '+(r.error||r.detail), false); return; }
-  if(u===me){ accessReady=false; }     // our own role may have changed
-  loadAccess(); openMembers(a);
+// retype-the-email confirm — same pattern as app deletion and
+// project-owner removal; a stray click can't strip access
+function delMember(a, u){
+  modal(`remove member from "${a}"`,
+    `type ${u} to confirm — they lose their role on this app.`,
+    async ()=>{
+      const r = await fetch('/api/apps/'+encodeURIComponent(a)+
+        '/members/'+encodeURIComponent(u),
+        {method:'DELETE', headers:authHeaders()})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('remove failed: '+(r.error||r.detail), false); return; }
+      toast(`${u} removed from ${a}`, true);
+      if(u===me){ accessReady=false; }  // our own role may be gone
+      loadAccess(); openMembers(a);
+    },
+    {input:`type "${u}" to confirm`, inputMatch:u,
+     confirmLabel:'remove', danger:true});
 }
 
 // ---- shared bootstrap: auth chrome + global keys; pages call this
