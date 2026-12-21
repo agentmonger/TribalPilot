@@ -1627,9 +1627,7 @@ async function loadKnow(){
     $('know-apps').innerHTML = '';
     $('know-list').innerHTML =
       `<div class="knowgate small">knowledge is restricted — ` +
-      `sign in to see the apps allocated to you<br>` +
-      `<button class="primary" ` +
-      `onclick="show('feed');openChat('feed')">go to Teach — sign in</button></div>`;
+      `sign in on the Teach tab</div>`;
     return;
   }
   if(!accessReady) await loadAccess();
