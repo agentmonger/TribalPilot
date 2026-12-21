@@ -272,8 +272,10 @@ def test_project_filter_ui():
         assert html.index(f'id="{sel}"') < html.index(f'id="{box}"')
     assert ">all projects</option>" in html
     # appMatch rejects out-of-project apps → search finds only inside
-    # the selected project
-    assert "projOf(name)!==projFilter" in html
+    # the selected project; OPEN_KEY keeps the unprojected 'open'
+    # option from colliding with the '' all-projects value
+    assert "projKey(name)!==projFilter" in html
+    assert "OPEN_KEY" in html
     # hidden until a second project exists — small registries stay
     # uncluttered
     assert "projs.length<2" in html

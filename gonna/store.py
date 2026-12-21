@@ -138,6 +138,11 @@ class Store:
         return {r["name"]: r["project"] for r in self.db.execute(
             "SELECT name, project FROM apps")}
 
+    def set_app_project(self, app: str, project: str) -> None:
+        self.db.execute(
+            "UPDATE apps SET project=? WHERE name=?", (project, app))
+        self.db.commit()
+
     def app_project(self, app: str) -> str:
         r = self.db.execute(
             "SELECT project FROM apps WHERE name=?", (app,)).fetchone()

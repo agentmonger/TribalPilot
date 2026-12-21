@@ -410,16 +410,21 @@ const projColor = p => p
   ? `hsl(${appHue('P:'+p)},65%,55%)`
   : 'hsl(215,12%,45%)';
 // project dropdown filter — '' = all projects; hidden until a second
-// project exists so a small registry keeps the toolbar minimal
+// project exists so a small registry keeps the toolbar minimal.
+// Unprojected apps bucket under OPEN_KEY — a control char no real
+// project name can equal, so 'open' can't collide with 'all projects'
+const OPEN_KEY = '\u0001';
+const projKey = a => projOf(a) || OPEN_KEY;
 let projFilter = '';
 function setProj(p){ projFilter = p; renderMaps(); }
 function renderProjSelect(){
-  const projs = [...new Set(Object.values(lastGraph.projects||{}))]
-    .sort((a,b)=>(a||'~').localeCompare(b||'~'));
+  const projs = [...new Set(Object.values(lastGraph.projects||{})
+    .map(v=>v||OPEN_KEY))]
+    .sort((a,b)=>(a===OPEN_KEY?'~':a).localeCompare(b===OPEN_KEY?'~':b));
   const html = `<option value="">all projects</option>` +
     projs.map(p=>
       `<option value="${esc(p)}" ${projFilter===p?'selected':''}>` +
-      `${esc(p||'open')}</option>`).join('');
+      `${esc(p===OPEN_KEY?'open':p)}</option>`).join('');
   ['psel-ask','psel-feed'].forEach(id=>{
     const e = $(id); if(!e) return;
     e.innerHTML = html;
@@ -446,7 +451,7 @@ function setQuery(v){
 // typos and skipped chars still find the app: 'ordr' → order-api,
 // 'pyu' → pay-ui, 'oa' → order-api via the OA badge
 function appMatch(name){
-  if(projFilter!=='' && projOf(name)!==projFilter) return false;
+  if(projFilter!=='' && projKey(name)!==projFilter) return false;
   const q = appQuery.trim().toLowerCase();
   if(!q) return true;
   const n = name.toLowerCase();
@@ -583,9 +588,11 @@ function edgePairs(){
 function edgeSvg(st, fit, pairs){
   return pairs.map(([a,b])=>{
     const hot = mapCenter && (a===mapCenter || b===mapCenter);
+    const off = projFilter!=='' &&
+      (projKey(a)!==projFilter || projKey(b)!==projFilter);
     return `<line x1="${mapPos[a].x*fit.s+fit.ox}" y1="${mapPos[a].y*fit.s+fit.oy}"` +
       ` x2="${mapPos[b].x*fit.s+fit.ox}" y2="${mapPos[b].y*fit.s+fit.oy}"` +
-      ` stroke="${projColor(projOf(a))}" stroke-opacity="${hot?'.85':'.22'}"` +
+      ` stroke="${projColor(projOf(a))}" stroke-opacity="${off?'.05':hot?'.85':'.22'}"` +
       ` stroke-width="${hot?2:1.3}"><title>${esc(a)} ↔ ${esc(b)}</title></line>`;
   }).join('');
 }
@@ -616,7 +623,7 @@ function drawStage(st){
     : svg + apps.map(a=>{
         const p = S(a), hue = projColor(projOf(a));
         const dim = (appQuery.trim() && !appMatch(a))
-                 || (projFilter!=='' && projOf(a)!==projFilter);
+                 || (projFilter!=='' && projKey(a)!==projFilter);
         const proj = projOf(a);
         return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}"` +
           ` data-app="${esc(a)}" style="left:${p.x}px;top:${p.y}px"` +
