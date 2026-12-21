@@ -26,6 +26,9 @@
 
   /* nav */
   nav { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
+  .brand-wrap { display: flex; flex-direction: column; gap: 2px; }
+  .back { font-size: 12px; letter-spacing: .05em; color: var(--muted); text-decoration: none; }
+  .back:hover { color: var(--blue); }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
   .brand img { height: 30px; width: 30px; border-radius: 8px; }
   .nav-links a { color: var(--muted); text-decoration: none; margin-left: 22px; font-size: 15px; }
@@ -121,12 +124,14 @@
 <div class="wrap">
 
   <nav>
-    <div class="brand">
-      <img src="logo-agentmonger.png" alt="TribalPilot">
-      <span>TribalPilot</span>
+    <div class="brand-wrap">
+      <a class="back" href="https://agentmonger.com">&#8592; agentmonger</a>
+      <div class="brand">
+        <img src="logo-agentmonger.png" alt="TribalPilot">
+        <span>TribalPilot</span>
+      </div>
     </div>
     <div class="nav-links">
-      <a href="https://agentmonger.com">&#8592; agentmonger</a>
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
       <a href="#install">Install</a>
