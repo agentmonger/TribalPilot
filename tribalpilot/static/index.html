@@ -1,16 +1,16 @@
 <!doctype html>
-<!-- Copyright (C) 2026 gonna contributors
+<!-- Copyright (C) 2026 TribalPilot contributors
      SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gonna — ask</title>
+<title>TribalPilot — ask</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header>
-  <h1>gonna</h1>
+  <h1>TribalPilot</h1>
   <nav>
     <a id="tab-ask" class="active" href="/">Ask</a>
     <a id="tab-feed" href="/teach">Teach</a>
@@ -80,7 +80,7 @@ async function ask(){
     });
   }catch(e){
     m.r = e.name === 'AbortError'
-      ? 'timed out — the agent hit its time limit (GONNA_AGENT_SECS); try a narrower question'
+      ? 'timed out — the agent hit its time limit (TRIBALPILOT_AGENT_SECS); try a narrower question'
       : 'connection error: '+e;
     renderChat();
   }
@@ -118,6 +118,6 @@ if(authToken)
 else
   loadAppNodes();
 </script>
-<footer class="foot">© 2026 gonna contributors</footer>
+<footer class="foot">© 2026 TribalPilot contributors</footer>
 </body>
 </html>

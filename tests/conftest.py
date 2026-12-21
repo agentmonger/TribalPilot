@@ -1,12 +1,12 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 import os
 
-os.environ["GONNA_AGENT"] = "off"   # never hit Ollama in tests
+os.environ["TRIBALPILOT_AGENT"] = "off"   # never hit Ollama in tests
 
 import pytest
 
-from gonna.store import Store
+from tribalpilot.store import Store
 
 
 @pytest.fixture

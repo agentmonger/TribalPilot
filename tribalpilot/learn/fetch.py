@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """URL → text for the intake agent's fetch_link tool.
 
@@ -37,7 +37,7 @@ def fetch_text(url: str) -> str:
     if kind_of(url) == "repo":
         return _fetch_repo(url)
     req = urllib.request.Request(
-        url, headers={"User-Agent": "gonna/0.1"})
+        url, headers={"User-Agent": "tribalpilot/0.1"})
     with urllib.request.urlopen(req,
                                 timeout=config.FETCH_TIMEOUT) as r:
         raw = r.read(config.FETCH_BYTES).decode("utf-8",

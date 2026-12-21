@@ -1,8 +1,8 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Org email — signup confirmation links.
 
-SMTP comes from GONNA_SMTP_* config. When no SMTP host is configured
+SMTP comes from TRIBALPILOT_SMTP_* config. When no SMTP host is configured
 (dev/local installs) send_confirmation returns the link itself so the
 API can hand it back to the UI instead of pretending mail was sent.
 """
@@ -25,12 +25,12 @@ def reset_link(token: str) -> str:
 
 def _send(to: str, subject: str, body: str) -> None:
     msg = EmailMessage()
-    msg["From"] = config.SMTP_FROM or "gonna@localhost"
+    msg["From"] = config.SMTP_FROM or "tribalpilot@localhost"
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
     # 465 is implicit TLS (SMTP_SSL); other ports are plain then
-    # upgraded via STARTTLS when GONNA_SMTP_TLS is on
+    # upgraded via STARTTLS when TRIBALPILOT_SMTP_TLS is on
     ssl = config.SMTP_PORT == 465
     cls = smtplib.SMTP_SSL if ssl else smtplib.SMTP
     with cls(config.SMTP_HOST, config.SMTP_PORT, timeout=15) as s:
@@ -47,8 +47,8 @@ def send_reset(to: str, token: str) -> str | None:
     link = reset_link(token)
     if not config.SMTP_HOST:
         return link
-    _send(to, "Reset your gonna password",
-          "Someone asked for a gonna password reset for this address —"
+    _send(to, "Reset your TribalPilot password",
+          "Someone asked for a TribalPilot password reset for this address —"
           "\nopen this link to set a new one:\n\n"
           f"{link}\n\nIf it wasn't you, ignore this email.\n")
     return None
@@ -60,7 +60,7 @@ def send_confirmation(to: str, token: str) -> str | None:
     link = confirm_link(token)
     if not config.SMTP_HOST:
         return link
-    _send(to, "Confirm your gonna account",
-          "Confirm your gonna expert account — open this link:\n\n"
+    _send(to, "Confirm your TribalPilot account",
+          "Confirm your TribalPilot expert account — open this link:\n\n"
           f"{link}\n\nIf you didn't sign up, ignore this email.\n")
     return None

@@ -1,16 +1,16 @@
 <!doctype html>
-<!-- Copyright (C) 2026 gonna contributors
+<!-- Copyright (C) 2026 TribalPilot contributors
      SPDX-License-Identifier: AGPL-3.0-only -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gonna — teach</title>
+<title>TribalPilot — teach</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
 <header>
-  <h1>gonna</h1>
+  <h1>TribalPilot</h1>
   <nav>
     <a id="tab-ask" href="/">Ask</a>
     <a id="tab-feed" class="active" href="/teach">Teach</a>
@@ -129,7 +129,7 @@ async function teach(){
     });
   }catch(e){
     m.r = e.name === 'AbortError'
-      ? 'timed out — the agent hit its time limit (GONNA_AGENT_SECS)'
+      ? 'timed out — the agent hit its time limit (TRIBALPILOT_AGENT_SECS)'
       : 'connection error: '+e;
     renderTeach();
   }
@@ -161,8 +161,8 @@ async function checkPending(){
 }
 async function resumePending(ctx){
   if(!ctx || ctx==='new' || ctx==='undefined' || ctx==='null'){
-    newAppMode=true; focusApp=''; mapCenter=''; sessionStorage.removeItem('gonna_app'); }
-  else { focusApp=ctx; mapCenter=ctx; newAppMode=false; sessionStorage.setItem('gonna_app',ctx); }
+    newAppMode=true; focusApp=''; mapCenter=''; sessionStorage.removeItem('tribalpilot_app'); }
+  else { focusApp=ctx; mapCenter=ctx; newAppMode=false; sessionStorage.setItem('tribalpilot_app',ctx); }
   loadAppNodes(); refreshStageBar(); openChat('feed');
 }
 async function rejectPending(ctx){
@@ -210,7 +210,7 @@ async function doDelete(a){
     return;
   }
   if(a===focusApp){                    // deleted the app we were on
-    focusApp=''; sessionStorage.removeItem('gonna_app');
+    focusApp=''; sessionStorage.removeItem('tribalpilot_app');
     chat=[]; teachLog=[]; renderChat(); renderTeach();
     closeChat('ask'); closeChat('feed');
   }
@@ -287,6 +287,6 @@ if(authToken)
 else
   loadAppNodes();
 </script>
-<footer class="foot">© 2026 gonna contributors</footer>
+<footer class="foot">© 2026 TribalPilot contributors</footer>
 </body>
 </html>

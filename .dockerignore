@@ -4,7 +4,7 @@
 __pycache__
 *.pyc
 *.db
-gonna.egg-info
+tribalpilot.egg-info
 tests
 uploads
 docs

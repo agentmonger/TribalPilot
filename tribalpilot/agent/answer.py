@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Answer agent — the user-facing expert.
 

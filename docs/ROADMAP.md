@@ -1,4 +1,4 @@
-# gonna — roadmap (proposals, not scheduled)
+# TribalPilot — roadmap (proposals, not scheduled)
 
 Deliberately small, high-leverage ideas. Ordered by value-per-effort;
 each is independently shippable. Nothing here is implemented yet.

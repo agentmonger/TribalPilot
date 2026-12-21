@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Intake agent — the expert-facing learner.
 
@@ -7,7 +7,7 @@ decides what facts to save (via tools), then replies with a summary
 and follow-up questions. No extractors, no regexes — the model does
 the understanding.
 
-GONNA_AGENT=off: stores the raw input as a `notes` fact so feeds are
+TRIBALPILOT_AGENT=off: stores the raw input as a `notes` fact so feeds are
 never lost, and says so plainly.
 """
 

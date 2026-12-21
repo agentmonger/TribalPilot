@@ -1,6 +1,6 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""gonna API — thin HTTP layer over the two agents.
+"""tribalpilot API — thin HTTP layer over the two agents.
 
 POST /api/ask, /api/ask/stream    → answer agent (stream = SSE steps)
 POST /api/transcribe              → audio → editable text only
@@ -32,7 +32,7 @@ from ..config import (AGENT_MAX_SECS, DB_FILE, DOC_CHARS,
                       UPLOADS_DIR)
 from ..store import Store
 
-app = FastAPI(title="gonna")
+app = FastAPI(title="TribalPilot")
 
 
 def _ctx() -> Store:
@@ -133,11 +133,11 @@ _RESET_TOKENS: dict[str, str] = {}      # reset token -> email
 
 @app.post("/api/auth/password")
 def change_password(req: PwRequest,
-                    x_gonna_token: str | None = Header(None)):
+                    x_tribalpilot_token: str | None = Header(None)):
     """Set a new password. Forced-change accounts only need `new`
     (their login token is the identity); everyone else must prove the
     current one."""
-    name = _TOKENS.get(x_gonna_token or "")
+    name = _TOKENS.get(x_tribalpilot_token or "")
     if not name:
         raise HTTPException(401, "login required")
     store = _ctx()
@@ -224,7 +224,7 @@ def confirm(token: str = ""):
             status_code=404)
     return HTMLResponse(
         f"<p><b>{user}</b> confirmed — you can log in now.</p>"
-        f"<p><a href='/teach'>back to gonna</a></p>")
+        f"<p><a href='/teach'>back to TribalPilot</a></p>")
 
 
 @app.post("/api/auth/login")
@@ -246,8 +246,8 @@ def login(req: AuthRequest):
 
 
 @app.post("/api/auth/logout")
-def logout(x_gonna_token: str | None = Header(None)):
-    _TOKENS.pop(x_gonna_token or "", None)
+def logout(x_tribalpilot_token: str | None = Header(None)):
+    _TOKENS.pop(x_tribalpilot_token or "", None)
     return {"ok": True}
 
 
@@ -312,11 +312,11 @@ class AppRequest(BaseModel):
 
 @app.post("/api/apps")
 def create_app(req: AppRequest,
-               x_gonna_token: str | None = Header(None)):
+               x_tribalpilot_token: str | None = Header(None)):
     """Explicit app creation — the "+ new app" modal. Apps live in a
     project: superadmin creates anywhere, a project admin (rep) only
     in their own projects. The creator becomes the app's admin."""
-    user = _user(x_gonna_token)
+    user = _user(x_tribalpilot_token)
     name = re.sub(r"\s+", "", req.name.strip().lower())
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
         return {"error": f"\"{req.name}\" isn't a usable app name — "
@@ -440,8 +440,8 @@ async def feed(notes: str = Form(""),
                new_app: str = Form(""),
                session_id: str = Form(""),
                file: UploadFile | None = File(None),
-               x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+               x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     from ..agent.intake import feed as run
     parts, err = _feed_parts(notes, link, file)
     if err:
@@ -479,8 +479,8 @@ async def feed_stream(notes: str = Form(""),
                       new_app: str = Form(""),
                       session_id: str = Form(""),
                       file: UploadFile | None = File(None),
-                      x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                      x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     from ..agent.intake import feed_stream as run
     gate = _teach_gate(_ctx(), user, app_hint, new_app)
     if gate:
@@ -529,21 +529,21 @@ async def feed_stream(notes: str = Form(""),
 
 @app.get("/api/feed/staged")
 def feed_staged(app_hint: str = "", new_app: str = "",
-                x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     return _ctx().stage_list(user, _staged_ctx(new_app, app_hint))
 
 
 @app.get("/api/feed/pending")
-def feed_pending(x_gonna_token: str | None = Header(None)):
+def feed_pending(x_tribalpilot_token: str | None = Header(None)):
     """Every context with unapplied facts — the resume prompt."""
-    return _ctx().stage_pending(_user(x_gonna_token))
+    return _ctx().stage_pending(_user(x_tribalpilot_token))
 
 
 @app.post("/api/feed/apply")
 def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
-               x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+               x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     ctx = _staged_ctx(new_app, app_hint)
     store = _ctx()
     pending = store.stage_list(user, ctx)
@@ -575,8 +575,8 @@ def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
 
 @app.post("/api/feed/discard")
 def feed_discard(app_hint: str = Form(""), new_app: str = Form(""),
-                 x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                 x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     return {"discarded": _ctx().stage_clear(
         user, _staged_ctx(new_app, app_hint))}
 
@@ -602,8 +602,8 @@ def graph():
 
 
 @app.delete("/api/apps/{name}")
-def delete_app(name: str, x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+def delete_app(name: str, x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if name not in store.apps():
         return {"error": f"no app '{name}'"}
@@ -621,8 +621,8 @@ def delete_app(name: str, x_gonna_token: str | None = Header(None)):
 
 @app.get("/api/knowledge")
 def knowledge(app: str = "",
-              x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+              x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if app:
         if not store.can(user, app, "viewer"):
@@ -636,8 +636,8 @@ def knowledge(app: str = "",
 
 @app.get("/api/facts")
 def app_facts(app: str = "",
-              x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+              x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if app and store.can(user, app, "viewer"):
         # project only what the UI uses — teacher emails (source)
@@ -651,9 +651,9 @@ def app_facts(app: str = "",
 # ---- access model ------------------------------------------------
 
 @app.get("/api/my/access")
-def my_access(x_gonna_token: str | None = Header(None)):
+def my_access(x_tribalpilot_token: str | None = Header(None)):
     """One call that drives all client-side gating."""
-    user = _user(x_gonna_token)
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     sup = store.is_super(user)
     apps = store.apps_for(user)
@@ -665,9 +665,9 @@ def my_access(x_gonna_token: str | None = Header(None)):
 
 
 @app.get("/api/projects")
-def list_projects(x_gonna_token: str | None = Header(None)):
+def list_projects(x_tribalpilot_token: str | None = Header(None)):
     """Super sees every project; a rep sees only their own."""
-    user = _user(x_gonna_token)
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     names = (store.projects() if store.is_super(user)
              else store.projects_for_admin(user))
@@ -686,8 +686,8 @@ def _super(store: Store, user: str):
 
 @app.post("/api/projects")
 def create_project(req: ProjectRequest,
-                   x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                   x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     _super(store, user)
     name = re.sub(r"\s+", "", req.name.strip().lower())
@@ -705,8 +705,8 @@ class RepRequest(BaseModel):
 
 @app.post("/api/projects/{name}/admins")
 def add_rep(name: str, req: RepRequest,
-            x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+            x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     _super(store, user)
     if name not in store.projects():
@@ -724,8 +724,8 @@ def add_rep(name: str, req: RepRequest,
 
 @app.delete("/api/projects/{name}/admins/{member}")
 def del_rep(name: str, member: str,
-            x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+            x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     _super(store, user)
     return {"removed": store.remove_project_admin(name, member.lower())}
@@ -738,10 +738,10 @@ class ProjectPatch(BaseModel):
 
 @app.patch("/api/projects/{name}")
 def patch_project(name: str, req: ProjectPatch,
-                  x_gonna_token: str | None = Header(None)):
+                  x_tribalpilot_token: str | None = Header(None)):
     """Superadmin: rename a project and/or replace its rep. Both are
     atomic in the store — apps and member rows move with the name."""
-    user = _user(x_gonna_token)
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     _super(store, user)
     if name not in store.projects():
@@ -774,8 +774,8 @@ class MemberRequest(BaseModel):
 
 @app.get("/api/apps/{name}/members")
 def get_members(name: str,
-                x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if not store.can(user, name, "viewer"):
         raise HTTPException(403, f'"{name}" isn\'t allocated to you')
@@ -784,8 +784,8 @@ def get_members(name: str,
 
 @app.post("/api/apps/{name}/members")
 def add_member(name: str, req: MemberRequest,
-               x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+               x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if not store.can(user, name, "admin"):
         raise HTTPException(403, f'"{name}" needs an app admin')
@@ -804,8 +804,8 @@ def add_member(name: str, req: MemberRequest,
 
 @app.delete("/api/apps/{name}/members/{member}")
 def del_member(name: str, member: str,
-               x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+               x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     if not store.can(user, name, "admin"):
         raise HTTPException(403, f'"{name}" needs an app admin')
@@ -819,8 +819,8 @@ class FactUpdate(BaseModel):
 
 @app.put("/api/facts/{fact_id}")
 def update_fact(fact_id: int, req: FactUpdate,
-                x_gonna_token: str | None = Header(None)):
-    user = _user(x_gonna_token)
+                x_tribalpilot_token: str | None = Header(None)):
+    user = _user(x_tribalpilot_token)
     store = _ctx()
     target = store.fact_app(fact_id)
     if target is None:

@@ -1,6 +1,6 @@
-// Copyright (C) 2026 gonna contributors
+// Copyright (C) 2026 TribalPilot contributors
 // SPDX-License-Identifier: AGPL-3.0-only
-// gonna shared UI engine — map, auth, access gating, chat plumbing.
+// tribalpilot shared UI engine — map, auth, access gating, chat plumbing.
 // Each page (ask/teach/knowledge/projects) loads this plus a small
 // inline script; element lookups are guarded so missing page parts
 // are simply skipped.
@@ -9,17 +9,17 @@ const COPY_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" st
 const MIC_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
 const STOP_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>';
 
-let sessionId = sessionStorage.getItem('gonna_sid');
-if(!sessionId){ sessionId = crypto.randomUUID(); sessionStorage.setItem('gonna_sid', sessionId); }
-sessionStorage.removeItem('gonna_chat');   // start blank every load
-sessionStorage.removeItem('gonna_teach');
+let sessionId = sessionStorage.getItem('tribalpilot_sid');
+if(!sessionId){ sessionId = crypto.randomUUID(); sessionStorage.setItem('tribalpilot_sid', sessionId); }
+sessionStorage.removeItem('tribalpilot_chat');   // start blank every load
+sessionStorage.removeItem('tribalpilot_teach');
 let chat = [];
 let teachLog = [];
 
 // ---- app node rail ----
 // a bad 'undefined'/'null' string can land in sessionStorage — never honor it
-let focusApp = sessionStorage.getItem('gonna_app') || '';
-if(focusApp==='undefined' || focusApp==='null'){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+let focusApp = sessionStorage.getItem('tribalpilot_app') || '';
+if(focusApp==='undefined' || focusApp==='null'){ focusApp=''; sessionStorage.removeItem('tribalpilot_app'); }
 let newAppMode = false;
 // mapCenter = node pinned at the middle of the map (search/context focus);
 // mapPos = world coords per app — draggable layout, persisted per tab
@@ -28,9 +28,9 @@ let mapPos = {};
 // apps the user dragged by hand — the layout engine never moves them
 // again until the map is reset
 const pinned = new Set();
-try{ mapPos = JSON.parse(sessionStorage.getItem('gonna_mappos')||'{}'); }
+try{ mapPos = JSON.parse(sessionStorage.getItem('tribalpilot_mappos')||'{}'); }
 catch(e){ mapPos = {}; }
-function saveMapPos(){ sessionStorage.setItem('gonna_mappos', JSON.stringify(mapPos)); }
+function saveMapPos(){ sessionStorage.setItem('tribalpilot_mappos', JSON.stringify(mapPos)); }
 // deterministic identity: name → color + abbreviation
 function appHue(name){
   let h = 0;
@@ -347,7 +347,7 @@ function resetViews(){
 function renderMaps(full){
   renderCtx();
   const apps = lastGraph.apps;
-  if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('gonna_app'); }
+  if(focusApp && !apps.includes(focusApp)){ focusApp=''; sessionStorage.removeItem('tribalpilot_app'); }
   if(mapCenter && !apps.includes(mapCenter)) mapCenter='';
   for(const a of Object.keys(mapPos)) if(!apps.includes(a)) delete mapPos[a];
   layoutApps(full?160:25, mapCenter||null);
@@ -444,7 +444,7 @@ function openChat(view, a){
   if(a && a!==focusApp){
     chatCache.ask[focusApp] = chat;          // stash current
     chatCache.feed[focusApp] = teachLog;
-    focusApp=a; newAppMode=false; sessionStorage.setItem('gonna_app',a);
+    focusApp=a; newAppMode=false; sessionStorage.setItem('tribalpilot_app',a);
     chat = chatCache.ask[a]||[];             // restore target app's
     teachLog = chatCache.feed[a]||[];
     renderChat(); renderTeach(); refreshStageBar();
@@ -655,7 +655,7 @@ function stageQuery(){
 function adoptApp(app){
   if(!app) return;
   focusApp = app; mapCenter = app; newAppMode = false;
-  sessionStorage.setItem('gonna_app', app);
+  sessionStorage.setItem('tribalpilot_app', app);
 }
 function setStageCount(n){
   const sb = $('stagebar'); if(!sb) return;
@@ -708,7 +708,7 @@ function setBusy(ids, on){
   ids.forEach(id=>{ const e=$(id); if(e) e.disabled=on; });
 }
 // per-request time limits — tracked to the server's budgets
-// (GONNA_AGENT_SECS for ask, GONNA_INTAKE_SECS for teach, +30s
+// (TRIBALPILOT_AGENT_SECS for ask, TRIBALPILOT_INTAKE_SECS for teach, +30s
 // margin for stream overhead / Ollama queuing)
 let askTimeoutMs = (90 + 30) * 1000;
 let teachTimeoutMs = (240 + 30) * 1000;
@@ -739,8 +739,8 @@ async function transcribeToInput(blob, inputEl, statusEl, btn, btnLabel){
 // ---- auth: login lives in a shared overlay on every page; the nav's
 // right side shows 'log in' when signed out or the email + a small
 // menu (change password / sign out) when signed in ----
-let authToken = sessionStorage.getItem('gonna_token') || '';
-let me = sessionStorage.getItem('gonna_user') || '';
+let authToken = sessionStorage.getItem('tribalpilot_token') || '';
+let me = sessionStorage.getItem('tribalpilot_user') || '';
 function buildAuthDom(){
   if($('authov')) return;
   const ov = document.createElement('div');
@@ -792,8 +792,8 @@ async function doAuth(kind){
   $('lp').value = '';
   if(r.error){ $('lmsg').textContent = r.error; return; }
   authToken = r.token; me = r.user;
-  sessionStorage.setItem('gonna_token', authToken);
-  sessionStorage.setItem('gonna_user', me);
+  sessionStorage.setItem('tribalpilot_token', authToken);
+  sessionStorage.setItem('tribalpilot_user', me);
   closeLogin(); renderAuthUI(); refreshStageBar();
   // a provisioned account can't touch anything until the default
   // password is replaced — block with a modal that has no cancel
@@ -864,8 +864,8 @@ function forgotPw(){
 // clear local auth so the UI actually shows logged-out
 function dropAuth(){
   authToken=''; me=''; access = {...NO_ACCESS}; accessReady=false;
-  sessionStorage.removeItem('gonna_token');
-  sessionStorage.removeItem('gonna_user');
+  sessionStorage.removeItem('tribalpilot_token');
+  sessionStorage.removeItem('tribalpilot_user');
   $('newapp-btn')?.classList.add('hidden');
   $('tab-admin')?.classList.add('hidden');
   closeNov(); renderMaps(); renderAuthUI();
@@ -874,10 +874,10 @@ function dropAuth(){
 }
 async function doLogout(){
   await fetch('/api/auth/logout',{method:'POST',
-    headers:{'X-Gonna-Token':authToken}});
+    headers:{'X-TribalPilot-Token':authToken}});
   dropAuth();
 }
-function authHeaders(){ return {'X-Gonna-Token': authToken}; }
+function authHeaders(){ return {'X-TribalPilot-Token': authToken}; }
 
 // ---- access control — drives all client-side gating; server still
 // enforces every rule (this only decides what the UI offers) ----

@@ -1,15 +1,15 @@
 Issue Type,Summary,Description,Status,Priority
-Epic,gonna v5 — agentic ops assistant,"Two-agent LangGraph ops assistant (intake + answer) over a JSON fact registry, FastAPI + single-file UI, Ollama llama3.1:8b.",Done,High
+Epic,tribalpilot v5 — agentic ops assistant,"Two-agent LangGraph ops assistant (intake + answer) over a JSON fact registry, FastAPI + single-file UI, Ollama llama3.1:8b.",Done,High
 Story,Core scaffold: config/store/agents/API/UI,"pyproject, Dockerfile, compose, config.py, store.py (JSON facts), agent layer, FastAPI + index.html.",Done,High
-Story,Docker build + live verification,"gonna-gonna-1 on :8200 via docker compose up -d --build.",Done,High
+Story,Docker build + live verification,"tribalpilot-tribalpilot-1 on :8200 via docker compose up -d --build.",Done,High
 Story,Staged facts + expert review flow,"Intake proposes, expert applies: staged table, stagebar UI, apply/discard/resume.",Done,High
 Story,Auth + persistent staging,"Email-confirm signup (SMTP + dev fallback), login gate on teach/create/delete, demo user.",Done,High
 Story,App delete flow with safety,"Description preview, type-name-to-confirm modal, crush/blink animations, cascade wipe of facts+staged+sessions.",Done,High
 Story,Modal-based app creation,"+ new app node → name+retype modal → POST /api/apps (auth-gated, normalized, dup-checked); no lifecycle through chat.",Done,High
-Story,Org config consolidation,"All GONNA_* knobs in config.py + .env.example + compose interpolation; .env gitignored.",Done,High
+Story,Org config consolidation,"All TRIBALPILOT_* knobs in config.py + .env.example + compose interpolation; .env gitignored.",Done,High
 Story,Voice teach/ask (Whisper),"faster-whisper transcription, silence-hallucination guards (VAD, no_speech_prob).",Done,Medium
 Story,Labeled inference / honesty guard,"find_connections + get_category_facts tools, inferred: labeling, _flag_invented code-guard, amber UI + ≈ badge.",Done,High
-Story,Agent budgets + single-flight,"GONNA_AGENT_STEPS/SECS budgets, /api/config, client abort + input lock during streams.",Done,High
+Story,Agent budgets + single-flight,"TRIBALPILOT_AGENT_STEPS/SECS budgets, /api/config, client abort + input lock during streams.",Done,High
 Story,Hardening + edge tests,"file:// scheme guard, hmac compare_digest, category case fold, session/token bounds, SSE headers, upload cap; 27 tests.",Done,Medium
 Story,UI polish,"Enter-send/Shift+Enter newline, SVG mic/stop icons, toasts, themed scrollbars, focus rings, styled modals.",Done,Medium
 Task,Fact delete in Knowledge tab,"× per fact row + DELETE /api/facts/{id} (auth); store.delete_fact exists.",To Do,High

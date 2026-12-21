@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """One LangGraph loop, shared by both agents.
 
@@ -127,5 +127,5 @@ def stream(question: str, system: str, llm, tools: list,
     if not answer:
         answer = ("inferred: I hit my reasoning budget before "
                   "finishing — try a narrower question, or raise "
-                  "GONNA_AGENT_STEPS/GONNA_AGENT_SECS")
+                  "TRIBALPILOT_AGENT_STEPS/TRIBALPILOT_AGENT_SECS")
     yield {"type": "answer", "text": answer, "tools_used": tools_used}

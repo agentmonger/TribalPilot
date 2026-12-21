@@ -1,9 +1,9 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Ollama LLM — the only brain in the system.
 
 ChatOllama drives both LangGraph agents. `up()` is a cached health
-ping; GONNA_AGENT=off disables every agent call so tests and
+ping; TRIBALPILOT_AGENT=off disables every agent call so tests and
 offline runs stay deterministic.
 
 llama3.1:8b quirk handled here once: it often writes a tool call as

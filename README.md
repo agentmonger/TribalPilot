@@ -1,4 +1,4 @@
-# gonna — agentic ops assistant
+# TribalPilot — agentic ops assistant
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
@@ -23,24 +23,24 @@ docker compose up -d --build   # http://localhost:8200
 ```
 
 Requires Ollama on the host with `llama3.1:8b` pulled; the container
-reaches it via `host.docker.internal`. `GONNA_AGENT=off` disables
+reaches it via `host.docker.internal`. `TRIBALPILOT_AGENT=off` disables
 all agent calls (fallback mode — feeds are stored raw).
 
 ## Configure
 
-Every runtime knob is a `GONNA_*` env var. Copy `.env.example` to
+Every runtime knob is a `TRIBALPILOT_*` env var. Copy `.env.example` to
 `.env`, edit it, and `docker compose up -d` — compose expands it
 automatically:
 
-- **LLM** — `GONNA_OLLAMA`, `GONNA_MODEL`, `GONNA_WHISPER`
-- **Storage** — `GONNA_DB`, `GONNA_UPLOADS`, `GONNA_PORT`
-- **Email** — `GONNA_BASE_URL` (baked into confirm links) +
-  `GONNA_SMTP_*` (host/port/user/pass/from/TLS; 587 STARTTLS and
+- **LLM** — `TRIBALPILOT_OLLAMA`, `TRIBALPILOT_MODEL`, `TRIBALPILOT_WHISPER`
+- **Storage** — `TRIBALPILOT_DB`, `TRIBALPILOT_UPLOADS`, `TRIBALPILOT_PORT`
+- **Email** — `TRIBALPILOT_BASE_URL` (baked into confirm links) +
+  `TRIBALPILOT_SMTP_*` (host/port/user/pass/from/TLS; 587 STARTTLS and
   465 SSL both supported)
 
 Accounts are provisioned, not self-signed-up: a superadmin assigns
 project owners, app admins add members, and an unknown email is
-created on the spot with `GONNA_DEFAULT_PASSWORD` (`changeme` unless
+created on the spot with `TRIBALPILOT_DEFAULT_PASSWORD` (`changeme` unless
 overridden) plus a forced change at first login. Forgot-password
 emails a one-shot reset link with SMTP configured; without it the UI
 shows the link directly (dev mode).
@@ -54,7 +54,7 @@ python -m pytest          # never touches Ollama
 
 ## Demo + roadmap
 
-![gonna demo — project map, editor teaches, staged facts, ask](.github/demo.gif)
+![TribalPilot demo — project map, editor teaches, staged facts, ask](.github/demo.gif)
 
 ▶ [Full narrated walkthrough (with audio)](docs/demo.mp4) — projects
 & roles, editor teaches, staged facts apply, Ask answers, labeled
@@ -70,13 +70,13 @@ is the same backlog in Jira-importable form.
 
 ## Licensing
 
-Copyright (C) 2026 gonna contributors.
+Copyright (C) 2026 TribalPilot contributors.
 
-gonna is free and open source under the **GNU Affero General Public
+TribalPilot is free and open source under the **GNU Affero General Public
 License v3.0** (AGPL-3.0) — see [`LICENSE`](LICENSE).
 
 **Commercial licenses** are available for companies that want to embed,
-re-brand, or host gonna without AGPL obligations. For commercial
+re-brand, or host TribalPilot without AGPL obligations. For commercial
 licensing inquiries, open a GitHub Discussion or contact the maintainer
 via the GitHub profile.
 

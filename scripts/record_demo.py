@@ -1,6 +1,6 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-"""gonna demo recorder — drives the live UI on :8200 via Playwright
+"""TribalPilot demo recorder — drives the live UI on :8200 via Playwright
 and records the viewport to demo-take/*.webm.
 
 Run with the container up (docker compose up -d):
@@ -11,7 +11,7 @@ timestamped into demo-take/captions.json so finish_demo.py can lay a
 TTS narration track over the take. Blocking LLM waits are bracketed
 with dead() → cuts.json → trimmed out by finish_demo.py.
 
-GONNA_DEMO_URL overrides the base (default http://localhost:8200).
+TRIBALPILOT_DEMO_URL overrides the base (default http://localhost:8200).
 The demo app (cart-svc) is deleted via the API after the take so the
 registry stays clean.
 """
@@ -24,10 +24,10 @@ from contextlib import contextmanager
 
 from playwright.sync_api import sync_playwright
 
-BASE = os.environ.get("GONNA_DEMO_URL", "http://localhost:8200")
+BASE = os.environ.get("TRIBALPILOT_DEMO_URL", "http://localhost:8200")
 OUT = "demo-take"
 W, H = 1280, 720
-DEMO_USER = "demo@gonna.local"
+DEMO_USER = "demo@tribalpilot.local"
 DEMO_PW = "demo-pass-123"
 
 CAPTION_JS = """(text) => {
@@ -113,7 +113,7 @@ def wait_answer(page, pane, inp, timeout=100000):
 def _seed(code):
     """Run a Store snippet inside the container — there is no
     public signup, so demo state can only be created server-side."""
-    subprocess.run(["docker", "compose", "exec", "-T", "gonna",
+    subprocess.run(["docker", "compose", "exec", "-T", "tribalpilot",
                     "python", "-c", code], check=True)
 
 
@@ -121,8 +121,8 @@ def seed():
     """Provision the demo account as the *editor* of cart-svc under
     the payments project — matching the story the take narrates.
     Forced-change flag cleared so the login isn't blocked."""
-    _seed("from gonna.store import Store\n"
-          "s=Store('/data/gonna.db')\n"
+    _seed("from tribalpilot.store import Store\n"
+          "s=Store('/data/tribalpilot.db')\n"
           f"s.provision_user({DEMO_USER!r})\n"
           f"s.set_password({DEMO_USER!r},{DEMO_PW!r})\n"
           "s.add_app('cart-svc',project='payments')\n"
@@ -133,8 +133,8 @@ def cleanup():
     """Delete the demo app + account so the registry stays clean —
     straight SQL, since an editor can't delete via the API."""
     try:
-        _seed("from gonna.store import Store\n"
-              "s=Store('/data/gonna.db')\n"
+        _seed("from tribalpilot.store import Store\n"
+              "s=Store('/data/tribalpilot.db')\n"
               "s.delete_app('cart-svc')\n"
               "s.db.execute('DELETE FROM app_members WHERE username=?'"
               f",({DEMO_USER!r},))\n"
@@ -160,7 +160,7 @@ def run():
     try:
         # ---- title ----
         page.goto(BASE)
-        beat(page, "gonna — an ops assistant that learns your apps, "
+        beat(page, "TribalPilot — an ops assistant that learns your apps, "
                    "running fully local on Llama", 4)
 
         # ---- the structure, narrated over the map ----
@@ -283,7 +283,7 @@ def run():
         page.locator("#ksel").select_option("cart-svc")
         time.sleep(2)
 
-        beat(page, "docker compose up — every knob is a GONNA_* "
+        beat(page, "docker compose up — every knob is a TRIBALPILOT_* "
                    "env var; facts vs inference is always visible",
              4)
     finally:

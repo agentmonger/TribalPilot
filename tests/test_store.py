@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 def test_apps_and_facts(store):
     store.save_fact("app1", "description",
@@ -78,7 +78,7 @@ def test_category_case_folds(store):
     store.db.execute("UPDATE facts SET category='LoGs' WHERE id=?",
                      (fid,))
     store.db.commit()
-    from gonna.store import Store
+    from tribalpilot.store import Store
     path = store.db.execute("PRAGMA database_list").fetchone()["file"]
     Store._schema_ready.discard(path)   # a fresh process would
     reopened = Store(path)              # re-run migrations
@@ -150,7 +150,7 @@ def test_roles_and_access(store):
     assert store.can("rep@x.co", "app2", "admin")
     assert store.apps_for("rep@x.co")["app2"] == "admin"
     # superadmin is admin on everything
-    from gonna import config
+    from tribalpilot import config
     config.SUPERADMINS.add("boss@x.co")
     try:
         assert store.can("boss@x.co", "app2", "admin")

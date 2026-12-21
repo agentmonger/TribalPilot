@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 from fastapi.testclient import TestClient
 
@@ -6,17 +6,17 @@ from fastapi.testclient import TestClient
 def _login(c, db_path, user="expert@corp.com", pw="pw1234"):
     """Seed a confirmed account straight into the store, then log in
     through the real endpoint."""
-    from gonna.store import Store
+    from tribalpilot.store import Store
     Store(db_path).create_user(user, pw)
     tok = c.post("/api/auth/login",
                  json={"username": user, "password": pw}
                  ).json()["token"]
-    return {"X-Gonna-Token": tok}
+    return {"X-TribalPilot-Token": tok}
 
 
 def test_endpoints(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     # the module read DB_FILE at import — rebuild store bound to tmp
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
@@ -43,8 +43,8 @@ def test_endpoints(tmp_path, monkeypatch):
 
 
 def test_update_fact_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
@@ -52,7 +52,7 @@ def test_update_fact_endpoint(tmp_path, monkeypatch):
     assert c.put("/api/facts/1", json={"data": {}}).status_code == 401
     H = _login(c, tmp_path / "api.db")
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     fid = Store(tmp_path / "api.db").save_fact(
         "app1", "notes", {"text": "old"}, "test")
     rows = c.get("/api/facts?app=app1", headers=H).json()
@@ -78,8 +78,8 @@ def test_update_fact_endpoint(tmp_path, monkeypatch):
 def test_provision_forced_change(tmp_path, monkeypatch):
     """No public signup: admins provision accounts with the default
     password; first login must change it before anything else works."""
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
@@ -89,8 +89,8 @@ def test_provision_forced_change(tmp_path, monkeypatch):
         404, 405)
 
     # provisioning happens through Store (admin member/rep adds use it)
-    from gonna.store import Store
-    from gonna import config
+    from tribalpilot.store import Store
+    from tribalpilot import config
     store = Store(tmp_path / "api.db")
     assert store.provision_user("expert@corp.com")
     assert not store.provision_user("expert@corp.com")   # duplicate
@@ -102,7 +102,7 @@ def test_provision_forced_change(tmp_path, monkeypatch):
         "username": "expert@corp.com",
         "password": config.DEFAULT_PASSWORD}).json()
     assert r["token"] and r["must_change"] is True
-    h = {"X-Gonna-Token": r["token"]}
+    h = {"X-TribalPilot-Token": r["token"]}
 
     # everything else is 403 while the flag is up — even read paths
     assert c.get("/api/my/access", headers=h).status_code == 403
@@ -128,7 +128,7 @@ def test_provision_forced_change(tmp_path, monkeypatch):
         "password": config.DEFAULT_PASSWORD}).json()["error"]
 
     # a logged-in (unflagged) user must prove the current password
-    h = {"X-Gonna-Token": r["token"]}
+    h = {"X-TribalPilot-Token": r["token"]}
     assert c.post("/api/auth/password", headers=h, json={
         "current": "wrong", "new": "another-pw-1"}).json()["error"]
     assert c.post("/api/auth/password", headers=h, json={
@@ -137,8 +137,8 @@ def test_provision_forced_change(tmp_path, monkeypatch):
 
 
 def test_create_app_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
@@ -150,7 +150,7 @@ def test_create_app_endpoint(tmp_path, monkeypatch):
                headers=H)
     assert r.status_code == 403
     assert "representative" in r.json()["detail"]
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("core", "seed")
     s.set_project_admin("core", "expert@corp.com")
@@ -165,8 +165,8 @@ def test_create_app_endpoint(tmp_path, monkeypatch):
 
 
 def test_feed_rejects_empty(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
     H = _login(c, tmp_path / "api.db")
@@ -175,8 +175,8 @@ def test_feed_rejects_empty(tmp_path, monkeypatch):
 
 
 def test_feed_stream_empty(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
     H = _login(c, tmp_path / "api.db")
@@ -187,8 +187,8 @@ def test_feed_stream_empty(tmp_path, monkeypatch):
 
 
 def test_session_lru_never_self_evicts(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     saved_sessions = app_mod._SESSIONS
     app_mod._SESSIONS = __import__("collections").OrderedDict()
@@ -209,8 +209,8 @@ def test_session_lru_never_self_evicts(tmp_path, monkeypatch):
 
 
 def test_config_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
     j = c.get("/api/config").json()
@@ -218,11 +218,11 @@ def test_config_endpoint(tmp_path, monkeypatch):
 
 
 def test_graph_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     # seed two linked apps straight into the store the API will open
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.save_fact("order-api", "dependencies",
                 {"text": "calls pay-ui via edge-gw"}, "expert")
@@ -242,10 +242,10 @@ def test_graph_endpoint(tmp_path, monkeypatch):
 def test_graph_projects(tmp_path, monkeypatch):
     """/api/graph emits the app→project map the dropdown + scoped
     search on the map toolbar are built from."""
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("pay", "boss@x.co")
     s.add_app("pay-a", project="pay")
@@ -266,7 +266,7 @@ def test_project_filter_ui():
     """Map toolbar: project dropdown precedes find-app on both map
     pages and scopes the fuzzy search (regression guard on markup)."""
     from pathlib import Path
-    static = Path(__file__).parent.parent / "gonna" / "static"
+    static = Path(__file__).parent.parent / "tribalpilot" / "static"
     for page, sel, box in (("index.html", "psel-ask", "asearch-ask"),
                            ("teach.html", "psel-feed", "asearch-feed")):
         html = (static / page).read_text("utf-8")
@@ -291,7 +291,7 @@ def test_map_helpers_defined():
     places a handler can drift from its definition."""
     import re
     from pathlib import Path
-    static = Path(__file__).parent.parent / "gonna" / "static"
+    static = Path(__file__).parent.parent / "tribalpilot" / "static"
     js = (static / "app.js").read_text("utf-8")
     pages = ("index.html", "teach.html", "knowledge.html",
              "projects.html")
@@ -321,7 +321,7 @@ def test_pages_and_nav():
     """The UI is four pages sharing app.css/app.js — every page wires
     the shared nav + userbox and its own stage markup."""
     from pathlib import Path
-    static = Path(__file__).parent.parent / "gonna" / "static"
+    static = Path(__file__).parent.parent / "tribalpilot" / "static"
     for page, tab in (("index.html", "tab-ask"),
                       ("teach.html", "tab-feed"),
                       ("knowledge.html", "tab-know"),
@@ -339,8 +339,8 @@ def test_pages_and_nav():
 
 
 def test_delete_app_endpoint(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
@@ -349,7 +349,7 @@ def test_delete_app_endpoint(tmp_path, monkeypatch):
 
     # memberless (open) apps can be edited but not deleted — admin
     # role required, and memberless grants none
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.save_fact("app1", "notes", {"text": "x"}, "e")
     assert c.delete("/api/apps/app1", headers=H).status_code == 403
@@ -362,12 +362,12 @@ def test_delete_app_endpoint(tmp_path, monkeypatch):
 
 
 def test_access_enforcement(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("core", "seed")
     s.set_project_admin("core", "expert@corp.com")
@@ -420,15 +420,15 @@ def test_access_enforcement(tmp_path, monkeypatch):
 def test_patch_project(tmp_path, monkeypatch):
     """Superadmin renames a project (apps + reps move atomically) and
     swaps its owner — an unknown owner email gets provisioned."""
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    monkeypatch.setenv("GONNA_SUPERADMINS", "boss@corp.com")
-    from gonna import config
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    monkeypatch.setenv("TRIBALPILOT_SUPERADMINS", "boss@corp.com")
+    from tribalpilot import config
     monkeypatch.setattr(config, "SUPERADMINS", {"boss@corp.com"})
-    from gonna.api import app as app_mod
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("pay", "boss@corp.com")
     s.set_project_admin("pay", "rep@corp.com")
@@ -474,19 +474,19 @@ def test_patch_project(tmp_path, monkeypatch):
     assert projs["payments"]["admins"] == ["new@corp.com"]
     # old rep lost the project; new owner can log in on the default
     assert c.get("/api/my/access", headers=H).json()["projects"] == []
-    from gonna import config as _c
+    from tribalpilot import config as _c
     j = c.post("/api/auth/login", json={"username": "new@corp.com",
                "password": _c.DEFAULT_PASSWORD}).json()
     assert j["must_change"] is True
 
 
 def test_apply_skips_unallocated(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.save_fact("locked-app", "notes", {"text": "x"}, "e")
     s.set_member("locked-app", "other@corp.com", "admin")
@@ -511,12 +511,12 @@ def test_apply_new_ctx_registers_app(tmp_path, monkeypatch):
     """A 'new app' buffer names an unregistered app — apply registers
     it under the rep's first project + makes them admin, so the
     facts don't skip forever."""
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     s = Store(tmp_path / "api.db")
     s.add_project("core", "seed")
     s.set_project_admin("core", "expert@corp.com")
@@ -541,13 +541,13 @@ def test_apply_new_ctx_registers_app(tmp_path, monkeypatch):
 
 
 def test_confirm_token_single_use(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
-    monkeypatch.delenv("GONNA_SMTP_HOST", raising=False)
-    from gonna.api import app as app_mod
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    monkeypatch.delenv("TRIBALPILOT_SMTP_HOST", raising=False)
+    from tribalpilot.api import app as app_mod
     monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
     c = TestClient(app_mod.app)
 
-    from gonna.store import Store
+    from tribalpilot.store import Store
     Store(tmp_path / "api.db").create_user("e@x.co", "pw1234")
 
     # forgot → dev reset link (no SMTP) → one-shot token form

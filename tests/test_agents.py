@@ -1,7 +1,7 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
-from gonna.agent import answer, intake
-from gonna.agent.llm import embedded_call
+from tribalpilot.agent import answer, intake
+from tribalpilot.agent.llm import embedded_call
 
 from .conftest import FakeLLM
 
@@ -77,7 +77,7 @@ def test_answer_offline(store):
 
 def test_tool_normalizes_spaced_name(store):
     # whisper often transcribes "app1" as "app 1"
-    from gonna.agent.tools import answer_tools
+    from tribalpilot.agent.tools import answer_tools
     store.save_fact("app1", "description", {"text": "order svc"},
                     "expert")
     get_facts = next(t for t in answer_tools(store)
@@ -87,7 +87,7 @@ def test_tool_normalizes_spaced_name(store):
 
 
 def test_delete_fact_tool(store):
-    from gonna.agent.tools import intake_tools
+    from tribalpilot.agent.tools import intake_tools
     fid = store.save_fact("app1", "notes", {"text": "junk"}, "expert")
     delete_fact = next(t for t in intake_tools(store, "expert")
                        if t.name == "delete_fact")
@@ -134,7 +134,7 @@ def test_embedded_call_edge_shapes():
 
 def test_fetch_scheme_guard():
     # file:// would leak local files into the registry
-    from gonna.learn.fetch import fetch_text
+    from tribalpilot.learn.fetch import fetch_text
     assert "http" in fetch_text("file:///etc/passwd")
     assert "http" in fetch_text("ftp://x/y")
     assert "http" in fetch_text("not a url")

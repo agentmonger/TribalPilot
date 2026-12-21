@@ -1,8 +1,8 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Audio → text via faster-whisper (lazy-loaded, CPU).
 
-Model from GONNA_WHISPER — default "base": "tiny" mishears too much
+Model from TRIBALPILOT_WHISPER — default "base": "tiny" mishears too much
 on laptop mics; "base" is ~2× slower but still a couple of seconds
 for a short clip.
 """

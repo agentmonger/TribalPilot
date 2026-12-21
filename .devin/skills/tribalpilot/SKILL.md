@@ -1,9 +1,9 @@
 ---
-name: gonna
-description: How to run, configure, and navigate the gonna two-agent ops-assistant app (FastAPI + LangGraph + Ollama) on this machine.
+name: tribalpilot
+description: How to run, configure, and navigate the TribalPilot two-agent ops-assistant app (FastAPI + LangGraph + Ollama) on this machine.
 ---
 
-# gonna
+# TribalPilot
 
 Two-agent LangGraph ops assistant: an **intake agent** learns apps from
 an expert (chat/voice/files/links → staged facts → Apply commits), an
@@ -13,7 +13,7 @@ clearly-labeled inference.
 ## Run
 
 ```sh
-cd ~/CascadeProjects/gonna
+cd ~/CascadeProjects/tribalpilot
 docker compose up -d --build      # http://localhost:8200
 ```
 
@@ -23,30 +23,30 @@ reaches it via `host.docker.internal`.
 ## Configure
 
 Copy `.env.example` → `.env`, edit, `docker compose up -d`. All knobs
-are `GONNA_*` vars expanded by compose: LLM (`GONNA_OLLAMA`,
-`GONNA_MODEL`, `GONNA_AGENT=off`), budgets (`GONNA_AGENT_STEPS`,
-`GONNA_AGENT_SECS` for ask; `GONNA_INTAKE_STEPS`, `GONNA_INTAKE_SECS`
-for doc uploads — intake gets more room), whisper (`GONNA_WHISPER`), storage (`GONNA_DB`,
-`GONNA_UPLOADS`), and email (`GONNA_BASE_URL`, `GONNA_SMTP_*`).
+are `TRIBALPILOT_*` vars expanded by compose: LLM (`TRIBALPILOT_OLLAMA`,
+`TRIBALPILOT_MODEL`, `TRIBALPILOT_AGENT=off`), budgets (`TRIBALPILOT_AGENT_STEPS`,
+`TRIBALPILOT_AGENT_SECS` for ask; `TRIBALPILOT_INTAKE_STEPS`, `TRIBALPILOT_INTAKE_SECS`
+for doc uploads — intake gets more room), whisper (`TRIBALPILOT_WHISPER`), storage (`TRIBALPILOT_DB`,
+`TRIBALPILOT_UPLOADS`), and email (`TRIBALPILOT_BASE_URL`, `TRIBALPILOT_SMTP_*`).
 
 ## Test
 
 ```sh
-python -m pytest          # GONNA_AGENT=off is set in conftest — never hits Ollama
+python -m pytest          # TRIBALPILOT_AGENT=off is set in conftest — never hits Ollama
 ```
 
 ## Verify live
 
 ```sh
 curl -s http://localhost:8200/api/apps
-docker compose exec gonna python -c "from gonna.store import Store; print(Store('/data/gonna.db').apps())"
+docker compose exec tribalpilot python -c "from tribalpilot.store import Store; print(Store('/data/tribalpilot.db').apps())"
 ```
 
 The container has no sqlite3 CLI — inspect the DB with python as above.
 
 ## UI
 
-Four pages sharing `gonna/static/app.css` + `app.js`:
+Four pages sharing `tribalpilot/static/app.css` + `app.js`:
 **Ask** `/` (open, session memory, SSE step stream),
 **Teach** `/teach` (login-gated map scoped to allocated+open apps;
 facts stage → Apply/Discard), **Knowledge** `/knowledge` (per-app
@@ -64,7 +64,7 @@ create/delete apps via chat.
 
 ## Conventions
 
-- Behavior lives in `gonna/agent/prompts.py` (INTAKE / ANSWER);
+- Behavior lives in `tribalpilot/agent/prompts.py` (INTAKE / ANSWER);
   mechanics in code. Agents decide, code only persists/renders.
 - Facts are JSON rows keyed by app + free-form category; staged
   buffers live in the `staged` table keyed by user+context.

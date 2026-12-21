@@ -1,4 +1,4 @@
-# Copyright (C) 2026 gonna contributors
+# Copyright (C) 2026 TribalPilot contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 """Post-process a demo take → docs/demo.mp4 with narration.
 
@@ -49,7 +49,7 @@ def shifted(t, cuts):
     return t - sum(min(t, e) - s for s, e in cuts if s < t)
 
 
-VOICE = os.environ.get("GONNA_VOICE", "en-US-AndrewNeural")
+VOICE = os.environ.get("TRIBALPILOT_VOICE", "en-US-AndrewNeural")
 
 
 def _edge_narrate(caps, wav_dir):
