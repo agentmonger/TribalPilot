@@ -468,3 +468,27 @@ def delete_app(name: str, x_gonna_token: str | None = Header(None)):
 def knowledge(app: str = ""):
     # one grouped query — not apps×categories roundtrips
     return _ctx().knowledge(app or None)
+
+
+@app.get("/api/facts")
+def app_facts(app: str = ""):
+    # rows WITH ids — the Knowledge editor needs them for update;
+    # project only what the UI uses so teacher emails (source) and
+    # timestamps never leak to unauthenticated Ask-tab callers
+    return [{"id": r["id"], "app": r["app"],
+             "category": r["category"], "data": r["data"]}
+            for r in _ctx().facts(app)] if app else []
+
+
+class FactUpdate(BaseModel):
+    category: str = ""
+    data: dict
+
+
+@app.put("/api/facts/{fact_id}")
+def update_fact(fact_id: int, req: FactUpdate,
+                x_gonna_token: str | None = Header(None)):
+    _user(x_gonna_token)
+    if _ctx().update_fact(fact_id, req.category, req.data):
+        return {"ok": True}
+    return {"error": f"no fact #{fact_id}"}

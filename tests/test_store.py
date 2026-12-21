@@ -34,6 +34,17 @@ def test_links(store):
     assert "app10" not in links["app1"]     # word-boundary: "app1" ⊄ "app10"
 
 
+def test_links_refresh_after_update(store):
+    # a data-only UPDATE changes no row counts — the links() cache
+    # must still invalidate (bumped _ver), else map edges go stale
+    fid = store.save_fact("app1", "notes", {"text": "nothing"},
+                          "expert")
+    store.save_fact("app2", "description", {"text": "idp"}, "expert")
+    assert "app2" not in store.links()["app1"]
+    store.update_fact(fid, "notes", {"text": "calls app2 now"})
+    assert "app2" in store.links()["app1"]
+
+
 def test_connections(store):
     store.save_fact("app1", "location", {"hosts": ["shared_h1"]}, "e")
     store.save_fact("app2", "location", {"hosts": ["shared_h1"]}, "e")

@@ -39,6 +39,37 @@ def test_endpoints(tmp_path, monkeypatch):
     assert "unattributed" in k and "notes" in k["unattributed"]
 
 
+def test_update_fact_endpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    # auth-gated like every write path
+    assert c.put("/api/facts/1", json={"data": {}}).status_code == 401
+    H = _login(c, tmp_path / "api.db")
+
+    from gonna.store import Store
+    fid = Store(tmp_path / "api.db").save_fact(
+        "app1", "notes", {"text": "old"}, "test")
+    rows = c.get("/api/facts?app=app1").json()
+    assert rows[0]["id"] == fid
+    # unauthenticated callers must never see teacher emails/timestamps
+    assert "source" not in rows[0] and "created_at" not in rows[0]
+
+    r = c.put(f"/api/facts/{fid}",
+              json={"category": "description",
+                    "data": {"text": "new"}}, headers=H)
+    assert r.json()["ok"]
+    k = c.get("/api/knowledge?app=app1").json()
+    assert k["app1"]["description"][0]["text"] == "new"
+    assert "notes" not in k["app1"]
+
+    # unknown id → error, not a crash
+    assert "error" in c.put("/api/facts/9999",
+                            json={"data": {}}, headers=H).json()
+
+
 def test_signup_confirm_login(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     monkeypatch.delenv("GONNA_SMTP_HOST", raising=False)

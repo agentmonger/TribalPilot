@@ -27,6 +27,8 @@ class Store:
     def __init__(self, path: str | Path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._path = str(path)
+        self._ver = 0        # bumped on writes that keep row counts —
+                             # updates change edges without a count bump
         self.db = sqlite3.connect(str(path), check_same_thread=False,
                                   timeout=30)   # busy-wait writers
         self.db.execute("PRAGMA journal_mode=WAL")  # readers never
@@ -172,7 +174,7 @@ class Store:
             "SELECT COUNT(*), COALESCE(MAX(id),0) FROM facts"
         ).fetchone()
         apps = self.apps()
-        key = (self._path, ver[0], ver[1], len(apps))
+        key = (self._path, ver[0], ver[1], len(apps), self._ver)
         if _LINKS_CACHE.get("key") == key:
             return _LINKS_CACHE["links"]
         out = {a: [] for a in apps}
@@ -360,6 +362,16 @@ class Store:
         cur = self.db.execute("DELETE FROM facts WHERE id=?",
                               (fact_id,))
         self.db.commit()
+        return cur.rowcount > 0
+
+    def update_fact(self, fact_id: int, category: str,
+                    data: dict) -> bool:
+        cur = self.db.execute(
+            "UPDATE facts SET category=?, data_json=? WHERE id=?",
+            ((category or "notes").strip().lower(), json.dumps(data),
+             fact_id))
+        self.db.commit()
+        self._ver += 1    # counts are unchanged — links() needs this
         return cur.rowcount > 0
 
     @staticmethod

@@ -186,6 +186,18 @@
   .kapp:hover { border-color:var(--accent); }
   .kapp.sel { border-color:var(--accent); background:#101823; }
   .knowdetail { flex:1; min-width:0; }
+  .factrow { display:flex; gap:6px; align-items:flex-start; }
+  .factrow .fact { flex:1; }
+  .factrow .fedit { background:none; border:none; color:var(--muted);
+                    cursor:pointer; font-size:13px; padding:4px; }
+  .factrow .fedit:hover { color:var(--accent); }
+  .fjson { width:100%; min-height:110px; resize:vertical;
+           font:12px/1.5 monospace; background:#0d141f;
+           color:var(--text); border:1px solid var(--accent);
+           border-radius:6px; padding:8px; box-sizing:border-box; }
+  .fcat { width:180px; margin-bottom:6px; font-size:12px; }
+  .feditbtns { display:flex; gap:8px; margin-top:6px; }
+  .feditbtns .primary { padding:6px 14px; font-size:12px; }
   .attachchip button { background:none; border:none; color:var(--muted);
           cursor:pointer; font-size:13px; padding:0 2px; }
   .attachchip button:hover { color:var(--bad); }
@@ -1220,32 +1232,80 @@ async function toggleRec(){
 }
 
 // ---- knowledge view ----
-let knowData = {};
+let knowData = {}, knowRows = [], knowApp = '';
 async function loadKnow(){
-  knowData = await fetch('/api/knowledge').then(r=>r.json());
-  const names = Object.keys(knowData);
+  // all apps — even fact-less ones — so a freshly registered app is
+  // pickable; counts come from the knowledge projection
+  const [names, kd] = await Promise.all([
+    fetch('/api/apps').then(r=>r.json()),
+    fetch('/api/knowledge').then(r=>r.json())]);
+  knowData = kd;
   $('know-apps').innerHTML = names.length ? names.map(a=>{
-    const n = Object.values(knowData[a]).reduce((s,v)=>s+v.length,0);
+    const n = Object.values(knowData[a]||{}).reduce((s,v)=>s+v.length,0);
     return `<div class="kapp" id="kapp-${esc(a)}" ` +
       `onclick="pickKnow('${esc(a)}')"><b>${esc(a)}</b>` +
       `<span class="small">${n} fact${n===1?'':'s'}</span></div>`;
   }).join('') : '<div class="small">nothing recorded yet — ' +
                  'teach me on the Teach tab</div>';
-  if(names.length) pickKnow(names[0]);
+  if(names.length)
+    pickKnow(names.includes(knowApp) ? knowApp : names[0]);
   else $('know-list').innerHTML = '';
 }
-function pickKnow(a){
+async function pickKnow(a){
+  knowApp = a;
   document.querySelectorAll('.kapp.sel')
     .forEach(e=>e.classList.remove('sel'));
   $('kapp-'+a)?.classList.add('sel');
-  const cats = knowData[a] || {};
+  const rows = await fetch('/api/facts?app='+encodeURIComponent(a))
+    .then(r=>r.json());
+  if(a !== knowApp) return;   // a newer click already picked — don't
+                            // let this stale response overwrite it
+  knowRows = rows;
+  const cats = {};
+  knowRows.forEach(r=>{ (cats[r.category] ||= []).push(r); });
   $('know-list').innerHTML = `<h3>${esc(a)}</h3>` +
-    (Object.keys(cats).length ? Object.entries(cats).map(([cat,docs])=>
-      `<div class="cat"><h4>${esc(cat)}</h4>` +
-      docs.map(d=>`<pre class="fact">` +
-        `${esc(JSON.stringify(d,null,1))}</pre>`).join('') +
-      `</div>`).join('')
+    (knowRows.length ? Object.entries(cats).map(([cat,docs])=>
+      `<div class="cat"><h4>${esc(cat)}</h4>` + docs.map(d=>
+        `<div class="factrow"><pre class="fact" id="fpre-${d.id}">` +
+        `${esc(JSON.stringify(d.data,null,1))}</pre>` +
+        `<button class="fedit" title="edit fact #${d.id}" ` +
+        `onclick="editFact(${d.id})">✎</button></div>`).join('')
+      + `</div>`).join('')
     : '<div class="small">no facts recorded yet</div>');
+}
+// inline JSON editor — swap the <pre> for a textarea; save round-trips
+// through PUT /api/facts/{id} (teach login required)
+function editFact(id){
+  if(!authToken){ toast('sign in on the Teach tab first', false); return; }
+  const row = knowRows.find(r=>r.id===id);
+  const pre = $('fpre-'+id);
+  if(!row || !pre) return;
+  pre.parentElement.innerHTML =
+    `<input class="fcat" id="fcat-${id}" ` +
+    `value="${esc(row.category).replace(/"/g,'&quot;')}" ` +
+    `title="category"><textarea class="fjson" id="fjson-${id}">` +
+    `${esc(JSON.stringify(row.data,null,1))}</textarea>` +
+    `<div class="feditbtns">` +
+    `<button class="primary" onclick="saveFactEdit(${id})">save</button>` +
+    `<button class="clear" onclick="pickKnow(knowApp)">cancel</button>` +
+    `</div>`;
+}
+async function saveFactEdit(id){
+  let data;
+  try{ data = JSON.parse($('fjson-'+id).value); }
+  catch(e){ toast('invalid JSON — fix it or cancel', false); return; }
+  if(!data || typeof data!=='object' || Array.isArray(data)){
+    toast('fact must be a JSON object', false); return; }
+  const category = $('fcat-'+id).value.trim() || 'notes';
+  const resp = await fetch('/api/facts/'+id, {method:'PUT',
+    headers:{...authHeaders(),'Content-Type':'application/json'},
+    body:JSON.stringify({category, data})});
+  const r = await resp.json().catch(()=>({}));
+  if(!resp.ok || r.error){          // 401 {detail} ≠ {error} — both
+    toast('update failed: '+(r.error||r.detail||resp.status), false);
+    return; }
+  toast(`fact #${id} updated`, true);
+  loadKnow(); loadAppNodes();   // mentions may have changed map edges
 }
 
 function show(v){ ['ask','feed','know'].forEach(x=>{
