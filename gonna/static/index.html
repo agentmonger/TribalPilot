@@ -589,16 +589,21 @@ function edgeSvg(st, fit, pairs){
       ` stroke-width="${hot?2:1.3}"><title>${esc(a)} ↔ ${esc(b)}</title></line>`;
   }).join('');
 }
+// apps visible on a stage — teach map is allocation-scoped once
+// signed in: your apps + open apps; ask map shows everything
+function stageApps(st){
+  const teach = st.id==='mapfull-feed';
+  return (teach && authToken)
+    ? lastGraph.apps.filter(a=>access.super || access.apps[a]
+                              || access.open.includes(a))
+    : lastGraph.apps;
+}
 // draw one stage from its current fit transform (no relayout)
 function drawStage(st){
   const w = st.querySelector('.mapworld');
   const fit = st._fit;
   const teach = st.id==='mapfull-feed';
-  // teach map is allocation-scoped once signed in: your apps + open apps
-  const apps = (teach && authToken)
-    ? lastGraph.apps.filter(a=>access.super || access.apps[a]
-                              || access.open.includes(a))
-    : lastGraph.apps;
+  const apps = stageApps(st);
   const vis = new Set(apps);
   const pairs = edgePairs().filter(p=>vis.has(p[0])&&vis.has(p[1]));
   const S = a => ({x:mapPos[a].x*fit.s+fit.ox, y:mapPos[a].y*fit.s+fit.oy});
@@ -625,6 +630,14 @@ function drawStage(st){
           `<div class="adot" style="border-color:${hue};color:${hue}">${esc(appAbbr(a))}</div>` +
           `<div class="aname">${esc(a)}</div></div>`;
       }).join('');
+}
+// recompute edge endpoints for the stage's current fit — nodes move
+// via positionStage, the svg lines have to follow or they detach
+function redrawEdges(st){
+  const svg = st.querySelector('svg.edges'); if(!svg) return;
+  const vis = new Set(stageApps(st));
+  svg.innerHTML = edgeSvg(st, st._fit,
+    edgePairs().filter(p=>vis.has(p[0])&&vis.has(p[1])));
 }
 // reposition existing nodes+edges to the stage's current fit (pan/zoom)
 function positionStage(st){

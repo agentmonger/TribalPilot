@@ -279,6 +279,17 @@ def test_project_filter_ui():
     assert "projs.length<2" in html
 
 
+def test_map_helpers_defined():
+    """Every map helper invoked by pan/zoom/drag must exist — an
+    undefined redrawEdges once left edges detached from nodes."""
+    from pathlib import Path
+    html = (Path(__file__).parent.parent
+            / "gonna" / "static" / "index.html").read_text("utf-8")
+    for fn in ("redrawEdges", "positionStage", "stageApps",
+               "edgeSvg", "edgePairs", "fitMap"):
+        assert f"function {fn}" in html
+
+
 def test_delete_app_endpoint(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod
