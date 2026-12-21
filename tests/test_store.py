@@ -77,8 +77,9 @@ def test_category_case_folds(store):
                      (fid,))
     store.db.commit()
     from gonna.store import Store
-    reopened = Store(store.db.execute("PRAGMA database_list")
-                     .fetchone()["file"])
+    path = store.db.execute("PRAGMA database_list").fetchone()["file"]
+    Store._schema_ready.discard(path)   # a fresh process would
+    reopened = Store(path)              # re-run migrations
     assert reopened.categories("app1") == ["logs"]
     assert reopened.facts("app1", "logs")[0]["id"] == fid
 

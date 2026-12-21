@@ -34,6 +34,11 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")  # readers never
                                                     # block writers
         self.db.row_factory = sqlite3.Row
+        # schema + migrations run once per DB file per process —
+        # request-scoped opens stay pure readers so a single held
+        # write txn can't stall every endpoint behind the writer lock
+        if self._path in Store._schema_ready:
+            return
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS apps(
                 name        TEXT PRIMARY KEY,
@@ -81,7 +86,12 @@ class Store:
                 role        TEXT NOT NULL,
                 PRIMARY KEY(app, username));
         """)
-        self._migrate()
+        try:
+            self._migrate()
+        except Exception:
+            self.db.rollback()   # a failed migrate must not leak an
+            raise                # open write txn on this connection
+        Store._schema_ready.add(self._path)
 
     # ---- access control -------------------------------------------------
     # three tiers: superadmin (env, admin-on-everything) > project admin
@@ -90,6 +100,8 @@ class Store:
     # user — the catch-all 'unattributed' app and pre-ACL databases rely
     # on it, and it gives the superadmin something to claim.
     _RANK = {"viewer": 1, "editor": 2, "admin": 3}
+    _schema_ready: set = set()   # DB paths already migrated this
+                                 # process — see __init__
 
     def is_super(self, user: str) -> bool:
         return user in config.SUPERADMINS
