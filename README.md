@@ -51,11 +51,11 @@ python -m pytest          # never touches Ollama
 
 ## Demo + roadmap
 
-<video src="docs/demo.mp4" controls width="720"></video>
+![gonna demo — project map, editor teaches, staged facts, ask](.github/demo.gif)
 
-Narrated walkthrough — projects & roles, editor teaches, staged
-facts apply, Ask answers, labeled inference. Re-record it with the
-container up:
+▶ [Full narrated walkthrough (with audio)](docs/demo.mp4) — projects
+& roles, editor teaches, staged facts apply, Ask answers, labeled
+inference. Re-record it with the container up:
 
 ```sh
 python scripts/record_demo.py   # playwright take → demo-take/
