@@ -68,6 +68,9 @@ python scripts/finish_demo.py   # trim + TTS narration → docs/demo.mp4
 `docs/ROADMAP.md` lists proposed improvements; `docs/jira-backlog.csv`
 is the same backlog in Jira-importable form.
 
+Want a feature? Open a [Discussion](https://github.com/agentmonger/TribalPilot/discussions).
+Contributing? See [`CONTRIBUTING.md`](CONTRIBUTING.md) — a CLA applies.
+
 ## Licensing
 
 Copyright (C) 2026 TribalPilot contributors.
