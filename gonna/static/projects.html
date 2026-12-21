@@ -87,6 +87,12 @@ function renderProjList(){
   renderProjDetail();
 }
 function pickProj(p){ selProj = p; renderProjList(); }
+// rename stays disabled until the field actually differs — the same
+// trim+lowercase normalization the server applies
+function pnameChanged(el, cur){
+  $('prename').disabled =
+    !el.value.trim() || el.value.trim().toLowerCase() === cur;
+}
 
 function renderProjDetail(){
   const d = $('pdetail'); if(!d) return;
@@ -94,27 +100,26 @@ function renderProjDetail(){
   if(!p){ d.innerHTML=''; return; }
   const apps = projApps[p.name]||[];
   d.innerHTML =
-    `<div class="chatbar"><input id="pname" value="${esc(p.name)}">` +
-    `<button class="primary" ` +
+    `<div class="chatbar"><input id="pname" value="${esc(p.name)}" ` +
+    `oninput="pnameChanged(this,'${esc(p.name)}')">` +
+    `<button class="primary" id="prename" disabled ` +
     `onclick="renameProject('${esc(p.name)}')">rename</button></div>` +
     `<div class="papps">${apps.length
       ? 'apps: '+apps.map(esc).join(' · ')
       : 'no apps registered under this project yet'}</div>` +
-    `<div class="small" style="margin:10px 0 4px"><b>representative` +
-    `${p.admins.length===1?'':'s'}</b> — they register apps here ` +
-    `and become their admin</div>` +
+    `<div class="small" style="margin:10px 0 4px"><b>project owner` +
+    `${p.admins.length===1?'':'s'}</b> — registers apps here ` +
+    `and becomes their admin</div>` +
     (p.admins.length ? p.admins.map(u=>
       `<div class="memrow"><span>${esc(u)}</span>` +
-      `<button class="clear" title="remove rep" ` +
-      `onclick="delRep('${esc(p.name)}','${esc(u)}')">×</button></div>`
+      `<button class="clear" title="remove owner" ` +
+      `onclick="delRep('${esc(p.name)}','${esc(u)}')">remove</button></div>`
       ).join('')
-    : '<div class="small" style="margin:6px 0">no representative yet</div>') +
+    : '<div class="small" style="margin:6px 0">no owner yet</div>') +
     `<div class="chatbar" style="margin-top:8px">` +
-    `<input id="repadd" list="ulist" placeholder="rep email">` +
+    `<input id="repadd" list="ulist" placeholder="owner email">` +
     `<button class="primary" ` +
-    `onclick="addRep('${esc(p.name)}')">assign</button>` +
-    `<button title="remove every rep and make this email the only one" ` +
-    `onclick="setOwner('${esc(p.name)}')">make sole owner</button>` +
+    `onclick="addRep('${esc(p.name)}')">add owner</button>` +
     `</div>` + userList();
 }
 async function addProject(){
@@ -141,18 +146,28 @@ async function addRep(p){
     .then(r=>r.json()).catch(e=>({error:String(e)}));
   if(r.error || r.detail){
     toast('assign failed: '+(r.error||r.detail), false); return; }
-  toast(`${username} represents ${p}` +
+  toast(`${username} owns ${p}` +
     (r.provisioned ? ' — account provisioned' : ''), true);
   loadAccess(); loadProjects();
 }
-async function delRep(p, u){
-  const r = await fetch('/api/projects/'+encodeURIComponent(p)+
-    '/admins/'+encodeURIComponent(u),
-    {method:'DELETE', headers:authHeaders()})
-    .then(r=>r.json()).catch(e=>({error:String(e)}));
-  if(r.error || r.detail){
-    toast('remove failed: '+(r.error||r.detail), false); return; }
-  loadAccess(); loadProjects();
+// retype-the-email confirm — same pattern as app deletion, so an
+// accidental click can't quietly strip someone's ownership
+function delRep(p, u){
+  modal(`remove owner from "${p}"`,
+    `type ${u} to confirm — they lose the ability to register ` +
+    `apps under this project.`,
+    async ()=>{
+      const r = await fetch('/api/projects/'+encodeURIComponent(p)+
+        '/admins/'+encodeURIComponent(u),
+        {method:'DELETE', headers:authHeaders()})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('remove failed: '+(r.error||r.detail), false); return; }
+      toast(`${u} removed from ${p}`, true);
+      loadAccess(); loadProjects();
+    },
+    {input:`type "${u}" to confirm`, inputMatch:u,
+     confirmLabel:'remove', danger:true});
 }
 async function renameProject(p){
   const name = $('pname').value.trim().toLowerCase();
@@ -168,30 +183,6 @@ async function renameProject(p){
   selProj = r.project;
   loadAccess(); loadProjects();
 }
-async function setOwner(p){
-  const email = $('repadd').value.trim().toLowerCase();
-  if(!email){
-    toast('type the owner email in the rep field first', false);
-    return; }
-  modal(`owner of "${p}"`,
-    `${email} replaces every current rep — an unknown email gets ` +
-    'provisioned (default password, forced change).',
-    async ()=>{
-      const r = await fetch('/api/projects/'+encodeURIComponent(p),
-        {method:'PATCH',
-         headers:{...authHeaders(),'Content-Type':'application/json'},
-         body:JSON.stringify({rep:email})})
-        .then(r=>r.json()).catch(e=>({error:String(e)}));
-      if(r.error || r.detail){
-        toast('owner change failed: '+(r.error||r.detail), false);
-        return; }
-      toast(`${r.rep} owns ${r.project}` +
-        (r.provisioned ? ' — account provisioned' : ''), true);
-      loadAccess(); loadProjects();
-    },
-    {confirmLabel:'make owner'});
-}
-
 window.onAuthChange = () => loadProjects();
 loadProjects();
 </script>
