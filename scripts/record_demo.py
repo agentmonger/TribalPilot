@@ -58,10 +58,11 @@ def beat(page, text, secs=2.5):
     time.sleep(secs)
 
 
-# amber ring over an element — re-pins to the element's rect every
-# frame so streaming answers, auto-scroll and map animation can't
-# leave it behind mid-pulse
-FOCUS_JS = """(el, ms) => {
+# amber ring — re-queries the SELECTOR every frame, so re-rendered
+# elements (map redraws, answer streaming, chat auto-scroll) can't
+# strand it on stale coordinates; takes the last match so `.ans`
+# pulses land on the newest answer
+FOCUS_JS = """([sel, ms]) => {
   const ring = document.createElement('div');
   ring.style.cssText = 'position:fixed;z-index:99998;pointer-events:none;'
     + 'border-radius:12px;'
@@ -70,13 +71,18 @@ FOCUS_JS = """(el, ms) => {
   document.body.appendChild(ring);
   let alive = true;
   const place = () => {
-    if (!alive || !el.isConnected) return;
-    const r = el.getBoundingClientRect();
-    if (!r.width && !r.height) return;
-    ring.style.left = (r.left - 5) + 'px';
-    ring.style.top = (r.top - 5) + 'px';
-    ring.style.width = (r.width + 10) + 'px';
-    ring.style.height = (r.height + 10) + 'px';
+    if (!alive) return;
+    const els = document.querySelectorAll(sel);
+    const el = els.length ? els[els.length - 1] : null;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      if (r.width || r.height) {
+        ring.style.left = (r.left - 5) + 'px';
+        ring.style.top = (r.top - 5) + 'px';
+        ring.style.width = (r.width + 10) + 'px';
+        ring.style.height = (r.height + 10) + 'px';
+      }
+    }
     requestAnimationFrame(place);
   };
   requestAnimationFrame(place);
@@ -98,9 +104,9 @@ def dead():
     CUTS.append([round(t0, 2), round(time.monotonic() - T0, 2)])
 
 
-def pulse(loc, ms=1600):
+def pulse(page, sel, ms=1600):
     try:
-        loc.first.evaluate(FOCUS_JS, ms)
+        page.evaluate(FOCUS_JS, [sel, ms])
     except Exception:
         pass
 
@@ -177,7 +183,7 @@ def run():
         # ---- the structure, narrated over the map ----
         beat(page, "It starts with structure — the admin creates "
                    "projects and assigns an owner", 3.5)
-        pulse(page.locator("#psel-ask"), 1800)
+        pulse(page, "#psel-ask", 1800)
         page.locator("#psel-ask").select_option("payments")
         time.sleep(2)
         beat(page, "Apps group into project neighborhoods — pick one "
@@ -202,9 +208,14 @@ def run():
         # #tchat starts empty (zero-size → "hidden" to playwright);
         # the overlay itself is the reliable signal it opened
         page.locator("#chatov-feed:not(.hidden)").wait_for(timeout=15000)
-        pulse(page.locator("#chatov-feed .panel"), 1800)
+        pulse(page, "#chatov-feed .panel", 1800)
         time.sleep(1)
 
+        beat(page, "Chat, attach a file, or paste a link — a "
+                   "Confluence page, a GitHub repo — it reads "
+                   "those too", 3.5)
+        pulse(page, "#tattach-btn", 1800)
+        time.sleep(1)
         beat(page, "Just describe the app in plain words — "
                    "the agent structures it", 2.5)
         page.fill("#tq",
@@ -215,7 +226,7 @@ def run():
                   "for order placement and reads from cassdb_h1.")
         page.click("#send-btn")
         wait_answer(page, "#tchat", "#tq")
-        pulse(page.locator("#tchat .ans").last, 2000)
+        pulse(page, "#tchat .ans", 2000)
         time.sleep(2)
 
         beat(page, "Facts are staged for review — nothing lands "
@@ -230,7 +241,7 @@ def run():
             page.click("#send-btn")
             wait_answer(page, "#tchat", "#tq")
             page.locator("#stagebar").wait_for(timeout=60000)
-        pulse(page.locator("#stagebar"), 1800)
+        pulse(page, "#stagebar", 1800)
         page.locator("#stagebar button.primary").click()   # apply
         time.sleep(1.5)
 
@@ -243,7 +254,7 @@ def run():
         page.click("#tab-ask")                        # nav link → /
         node = page.locator('.mapnode[data-app="cart-svc"]').first
         node.wait_for(timeout=15000)
-        pulse(node, 1600)
+        pulse(page, '.mapnode[data-app="cart-svc"]', 1600)
         node.click()
         page.locator("#nmenu button").first.click()   # 💬 ask cart-svc
         page.locator("#chatov-ask:not(.hidden)").wait_for(timeout=10000)
@@ -254,7 +265,7 @@ def run():
         page.fill("#q", "how do I restart cart-svc")
         page.press("#q", "Enter")
         wait_answer(page, "#chat", "#q")
-        pulse(page.locator("#chat .ans").last, 2200)
+        pulse(page, "#chat .ans", 2200)
         time.sleep(2.5)
 
         beat(page, "Ask about relationships — mentions, shared "
@@ -265,9 +276,9 @@ def run():
         badge = page.locator(".infer-badge").last
         try:
             badge.wait_for(timeout=8000)
-            pulse(badge, 2200)
+            pulse(page, ".infer-badge", 2200)
         except Exception:
-            pulse(page.locator("#chat .ans").last, 2000)
+            pulse(page, "#chat .ans", 2000)
         time.sleep(2.5)
 
         beat(page, "Thin record? It reasons from org convention — "
@@ -278,9 +289,9 @@ def run():
         inf = page.locator(".inferred").last
         try:
             inf.wait_for(timeout=8000)
-            pulse(inf, 2400)
+            pulse(page, ".inferred", 2400)
         except Exception:
-            pulse(page.locator("#chat .ans").last, 2000)
+            pulse(page, "#chat .ans", 2000)
         time.sleep(3)
 
         # ---- knowledge ----

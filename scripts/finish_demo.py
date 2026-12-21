@@ -258,7 +258,15 @@ def main():
         trim_dur += sum(p for _, p in pads)
 
     # ---- title + outro cards ----
-    TITLE_DUR, OUTRO_DUR = 3.4, 8.0
+    TITLE_DUR = 3.4
+    # outro narrated first so the card is sized to fit it — a fixed
+    # duration was what crammed the closing line into a 1s window
+    extra = narrate([
+        (0, "One command — docker compose up — and your team's "
+            "tribal knowledge stops walking out the door."),
+    ], take / "wav_outro")
+    OUTRO_DUR = max(6.5, 1.0
+                    + sum(duration_of(ff, w) for _, w in extra) + 1.0)
     logo = Path("site/logo-tribalpilot.png")
     title = take / "title.mp4"
     outro = take / "outro.mp4"
@@ -268,24 +276,18 @@ def main():
          26, "0x7d8aa0", 470),
     ], TITLE_DUR, title)
     make_card(ff, logo, [
-        ("TribalPilot", 44, "0x4ea1ff", 400),
-        ("github.com/agentmonger/TribalPilot", 30, "0xdbe4ee", 462),
+        ("TribalPilot", 44, "0x4ea1ff", 395),
+        ("github.com/agentmonger/TribalPilot", 30, "0xdbe4ee", 458),
         ("AGPL-3.0  ·  local-first  ·  docker compose up",
-         24, "0x7d8aa0", 512),
-        ("teach it from docs — paste Confluence or repo links",
-         22, "0x7d8aa0", 552),
+         24, "0x7d8aa0", 505),
+        ("one command — and the knowledge stops walking out the door",
+         22, "0x7d8aa0", 545),
     ], OUTRO_DUR, outro)
     video = take / "video.mp4"
     concat3(ff, title, trimmed, outro, video)
 
     # shift narrations into final time; outro gets its own beats
     tracks = [(t + TITLE_DUR, w) for t, w in tracks]
-    extra = narrate([
-        (0, "It trains from your docs too — paste a Confluence or "
-            "repo link in any teach session."),
-        (0, "Star it on GitHub — AGPL, local first, "
-            "one docker compose up."),
-    ], take / "wav_outro")
     t = TITLE_DUR + trim_dur + 1.0
     for _, w in extra:
         tracks.append((t, w))
