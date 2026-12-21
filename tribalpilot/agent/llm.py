@@ -54,22 +54,36 @@ _PROBES = {
 }
 
 
+def _adapter(mod: str, provider: str):
+    """Lazy-import a provider's LangChain adapter; it's an optional
+    extra, so a missing one gets a fix-it message, not a bare
+    ModuleNotFoundError."""
+    import importlib
+    try:
+        return importlib.import_module(mod)
+    except ImportError:
+        raise ImportError(
+            f"provider {provider!r} needs {mod} — "
+            f"pip install tribalpilot[{provider}] or rebuild the "
+            f"image with LLM_PROVIDERS={provider}") from None
+
+
 def _chat_model(provider: str, model: str, base: str,
                 key: str | None):
     kw = {"model": model, "temperature": config.TEMPERATURE}
     if provider == "ollama":
-        from langchain_ollama import ChatOllama
-        return ChatOllama(base_url=base, **kw)
+        return _adapter("langchain_ollama", provider) \
+            .ChatOllama(base_url=base, **kw)
     if provider == "anthropic":
-        from langchain_anthropic import ChatAnthropic
         if base:
             kw["base_url"] = base
-        return ChatAnthropic(api_key=key, **kw)
+        return _adapter("langchain_anthropic", provider) \
+            .ChatAnthropic(api_key=key, **kw)
     if provider == "openai":
-        from langchain_openai import ChatOpenAI
         if base:
             kw["base_url"] = base
-        return ChatOpenAI(api_key=key, **kw)
+        return _adapter("langchain_openai", provider) \
+            .ChatOpenAI(api_key=key, **kw)
     raise ValueError(
         f"unknown TRIBALPILOT_LLM_PROVIDER {provider!r} "
         f"(ollama | openai | anthropic)")

@@ -14,6 +14,10 @@ All notable changes to TribalPilot. Format follows
 - **Breaking config rename** — `TRIBALPILOT_OLLAMA` is gone; set
   `TRIBALPILOT_LLM_BASE_URL` instead (unset keeps the per-provider
   default: localhost / host.docker.internal for ollama)
+- **Provider adapters are pip extras** — `tribalpilot[ollama]`,
+  `[openai]`, `[anthropic]` or `[all]`; the Docker build arg
+  `LLM_PROVIDERS` (default: `TRIBALPILOT_LLM_PROVIDER`) installs only
+  the adapters the image needs
 
 ### Added
 

@@ -8,7 +8,12 @@
 # ${TRIBALPILOT_*} below from it automatically.
 services:
   tribalpilot:
-    build: .
+    build:
+      context: .
+      args:
+        # which provider adapters land in the image — defaults to the
+        # runtime provider; set LLM_PROVIDERS=all for a universal image
+        LLM_PROVIDERS: ${LLM_PROVIDERS:-${TRIBALPILOT_LLM_PROVIDER:-ollama}}
     ports:
       - "${TRIBALPILOT_PORT:-8200}:8200"
     environment:

@@ -27,7 +27,10 @@ docker compose up -d --build   # http://localhost:8200
 By default the container reaches an Ollama server on the host via
 `host.docker.internal` (pull `llama3.1:8b`). Any OpenAI-compatible or
 Anthropic endpoint works instead — set `TRIBALPILOT_LLM_PROVIDER`,
-`TRIBALPILOT_LLM_BASE_URL`, `TRIBALPILOT_LLM_API_KEY`.
+`TRIBALPILOT_LLM_BASE_URL`, `TRIBALPILOT_LLM_API_KEY` in `.env` and
+**rebuild** (`docker compose up -d --build`): the provider also picks
+which adapter the image installs. `LLM_PROVIDERS=all` bakes in every
+adapter for a universal image.
 `TRIBALPILOT_AGENT=off` disables all agent calls (fallback mode —
 feeds are stored raw).
 
