@@ -254,10 +254,18 @@ h3 { margin:4px 0 10px; font-size:15px; }
 .memrow { display:flex; align-items:center; gap:10px; font-size:13px;
           padding:6px 4px; border-bottom:1px solid #1c2638; }
 .memrow > span:first-child { flex:1; }
-.prow { margin-bottom:14px; padding-bottom:12px;
-        border-bottom:1px solid #1c2638; }
-.prow > b { color:var(--accent); }
-.prow .pname { display:flex; align-items:center; gap:8px; }
+.pgrid { display:grid; grid-template-columns:200px 1fr; gap:14px;
+         align-items:start; }
+.plitem { display:flex; justify-content:space-between;
+          align-items:baseline; gap:8px; padding:8px 10px;
+          border-radius:7px; border:1px solid transparent;
+          cursor:pointer; font-size:14px; }
+.plitem:hover { background:#1f6feb12; }
+.plitem.sel { border-color:var(--accent); background:#1f6feb18; }
+.plitem.sel b { color:var(--accent); }
+.plitem .small { white-space:nowrap; }
+.papps { color:var(--muted); line-height:1.7; margin:10px 0;
+         font-size:12.5px; }
 .novbox select { background:#0d141f; color:var(--text);
          border:1px solid #2c3a52; border-radius:5px;
          font-size:12px; padding:6px; }
