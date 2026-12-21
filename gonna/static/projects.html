@@ -76,17 +76,18 @@ function renderProjList(){
   const el = $('plist');
   el.innerHTML = projData.length
     ? `<div class="pgrid"><div>` +
+      `<select id="psel-proj" class="lselect" ` +
+      `onchange="pickProj(this.value)">` +
       projData.map(p=>
-        `<div class="plitem${p.name===selProj?' sel':''}" ` +
-        `onclick="pickProj('${esc(p.name)}')">` +
-        `<b>${esc(p.name)}</b>` +
-        `<span class="small">${(projApps[p.name]||[]).length} apps</span>` +
-        `</div>`).join('') +
-      `</div><div id="pdetail"></div></div>`
+        `<option value="${esc(p.name)}"` +
+        `${p.name===selProj?' selected':''}>` +
+        `${esc(p.name)} — ${(projApps[p.name]||[]).length} apps</option>`
+      ).join('') + `</select></div><div id="pdetail"></div></div>`
     : '<div class="small">no projects yet — create one below</div>';
   renderProjDetail();
 }
-function pickProj(p){ selProj = p; renderProjList(); }
+// the <select> itself is the selection state — just re-render detail
+function pickProj(p){ selProj = p; renderProjDetail(); }
 // rename stays disabled until the field actually differs — the same
 // trim+lowercase normalization the server applies
 function pnameChanged(el, cur){

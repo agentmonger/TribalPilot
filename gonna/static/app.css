@@ -201,12 +201,11 @@ button svg { vertical-align:middle; }
 /* knowledge view — app picker list + detail pane */
 .knowwrap { display:flex; gap:14px; align-items:flex-start; }
 .knowlist { width:190px; flex:none; max-height:70vh; overflow-y:auto; }
-.kapp { padding:7px 10px; border:1px solid #26314a; border-radius:6px;
-        margin-bottom:5px; cursor:pointer; background:#0d141f; }
-.kapp b { display:block; font-size:13px; }
-.kapp .small { color:var(--muted); font-size:11px; }
-.kapp:hover { border-color:var(--accent); }
-.kapp.sel { border-color:var(--accent); background:#101823; }
+/* full-width picker — projects list, knowledge app picker */
+.lselect { width:100%; background:#0d141f; border:1px solid #26314a;
+           border-radius:6px; color:var(--text); font-size:13px;
+           padding:9px 8px; }
+.lselect:focus { border-color:var(--accent); outline:none; }
 .knowdetail { flex:1; min-width:0; }
 .factrow { display:flex; gap:6px; align-items:flex-start; }
 .factrow .fact { flex:1; }
@@ -256,14 +255,8 @@ h3 { margin:4px 0 10px; font-size:15px; }
 .memrow > span:first-child { flex:1; }
 .pgrid { display:grid; grid-template-columns:200px 1fr; gap:14px;
          align-items:start; }
-.plitem { display:flex; justify-content:space-between;
-          align-items:baseline; gap:8px; padding:8px 10px;
-          border-radius:7px; border:1px solid transparent;
-          cursor:pointer; font-size:14px; }
-.plitem:hover { background:#1f6feb12; }
-.plitem.sel { border-color:var(--accent); background:#1f6feb18; }
-.plitem.sel b { color:var(--accent); }
-.plitem .small { white-space:nowrap; }
+.pgrid { display:grid; grid-template-columns:200px 1fr; gap:14px;
+         align-items:start; }
 .papps { color:var(--muted); line-height:1.7; margin:10px 0;
          font-size:12.5px; }
 .novbox select { background:#0d141f; color:var(--text);
