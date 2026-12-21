@@ -82,6 +82,12 @@ REPO_FILES = _env("GONNA_REPO_FILES", "8")            # files per glob
 
 # --- security ---
 PBKDF2_ITERS = _env("GONNA_PBKDF2_ITERS", "60000")
+# bootstrap identities — superadmins sign up + log in like anyone;
+# this set grants them project creation + admin-on-everything.
+# Lowercased because usernames are lowered at signup.
+SUPERADMINS = {e.strip().lower()
+               for e in os.getenv("GONNA_SUPERADMINS", "").split(",")
+               if e.strip()}
 
 # --- org identity + email confirmation ---
 # BASE_URL is used inside confirmation links — set it to whatever

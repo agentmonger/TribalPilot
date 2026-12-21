@@ -38,6 +38,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS apps(
                 name        TEXT PRIMARY KEY,
                 meta_json   TEXT NOT NULL DEFAULT '{}',
+                project     TEXT NOT NULL DEFAULT '',
                 created_at  TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS facts(
                 id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,8 +65,162 @@ class Store:
                 source      TEXT NOT NULL,
                 created_at  TEXT NOT NULL,
                 PRIMARY KEY(username, ctx, sid));
+            CREATE TABLE IF NOT EXISTS projects(
+                name        TEXT PRIMARY KEY,
+                created_by  TEXT NOT NULL,
+                created_at  TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS project_members(
+                project     TEXT NOT NULL,
+                username    TEXT NOT NULL,
+                role        TEXT NOT NULL DEFAULT 'admin',
+                PRIMARY KEY(project, username));
+            CREATE TABLE IF NOT EXISTS app_members(
+                app         TEXT NOT NULL,
+                username    TEXT NOT NULL,
+                role        TEXT NOT NULL,
+                PRIMARY KEY(app, username));
         """)
         self._migrate()
+
+    # ---- access control -------------------------------------------------
+    # three tiers: superadmin (env, admin-on-everything) > project admin
+    # (representative, admin on all apps in their project) > app members
+    # (admin/editor/viewer). A memberless app is OPEN to any confirmed
+    # user — the catch-all 'unattributed' app and pre-ACL databases rely
+    # on it, and it gives the superadmin something to claim.
+    _RANK = {"viewer": 1, "editor": 2, "admin": 3}
+
+    def is_super(self, user: str) -> bool:
+        return user in config.SUPERADMINS
+
+    def projects(self) -> list[str]:
+        return [r["name"] for r in self.db.execute(
+            "SELECT name FROM projects ORDER BY name").fetchall()]
+
+    def add_project(self, name: str, by: str) -> bool:
+        try:
+            self.db.execute(
+                "INSERT INTO projects(name, created_by, created_at)"
+                " VALUES(?,?,?)", (name, by, _now()))
+            self.db.commit()
+            return True
+        except sqlite3.IntegrityError:
+            return False
+
+    def project_admins(self, project: str) -> list[str]:
+        return [r["username"] for r in self.db.execute(
+            "SELECT username FROM project_members WHERE project=?"
+            " ORDER BY username", (project,)).fetchall()]
+
+    def set_project_admin(self, project: str, user: str) -> None:
+        self.db.execute(
+            "INSERT OR REPLACE INTO project_members(project, username,"
+            " role) VALUES(?,?,'admin')", (project, user.lower()))
+        self.db.commit()
+
+    def remove_project_admin(self, project: str, user: str) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM project_members WHERE project=? AND username=?",
+            (project, user.lower()))
+        self.db.commit()
+        return cur.rowcount > 0
+
+    def projects_for_admin(self, user: str) -> list[str]:
+        if self.is_super(user):
+            return self.projects()
+        return [r["project"] for r in self.db.execute(
+            "SELECT project FROM project_members WHERE username=?"
+            " ORDER BY project", (user,)).fetchall()]
+
+    def app_project(self, app: str) -> str:
+        r = self.db.execute(
+            "SELECT project FROM apps WHERE name=?", (app,)).fetchone()
+        return r["project"] if r else ""
+
+    def members(self, app: str) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            "SELECT username, role FROM app_members WHERE app=?"
+            " ORDER BY username", (app,)).fetchall()]
+
+    def set_member(self, app: str, user: str, role: str) -> None:
+        if role not in self._RANK:
+            raise ValueError(f"unknown role {role!r}")
+        self.db.execute(
+            "INSERT OR REPLACE INTO app_members(app, username, role)"
+            " VALUES(?,?,?)", (app, user.lower(), role))
+        self.db.commit()
+
+    def remove_member(self, app: str, user: str) -> bool:
+        cur = self.db.execute(
+            "DELETE FROM app_members WHERE app=? AND username=?",
+            (app, user.lower()))
+        self.db.commit()
+        return cur.rowcount > 0
+
+    def role_of(self, user: str, app: str) -> str | None:
+        """Highest effective role, or None when no allocation exists."""
+        if self.is_super(user):
+            return "admin"
+        r = self.db.execute(
+            "SELECT role FROM app_members WHERE app=? AND username=?",
+            (app, user)).fetchone()
+        if r:
+            return r["role"]
+        proj = self.app_project(app)
+        if proj and user in set(self.project_admins(proj)):
+            return "admin"
+        return None
+
+    def can(self, user: str, app: str, min_role: str) -> bool:
+        role = self.role_of(user, app)
+        if role is not None:
+            return self._RANK[role] >= self._RANK[min_role]
+        # no row for this user — memberless (open) apps let any
+        # confirmed user view/edit; allocated apps stay closed
+        open_app = not self.db.execute(
+            "SELECT 1 FROM app_members WHERE app=? LIMIT 1",
+            (app,)).fetchone()
+        return open_app and min_role in ("viewer", "editor")
+
+    def apps_for(self, user: str) -> dict:
+        """{app: effective_role} — the allocation filter for the UI."""
+        out = {}
+        for r in self.db.execute(
+                "SELECT app, role FROM app_members WHERE username=?",
+                (user,)).fetchall():
+            out[r["app"]] = r["role"]
+        for p in self.projects_for_admin(user):
+            if self.is_super(user):
+                # super sees every app as admin
+                for a in self.apps():
+                    out[a] = "admin"
+                break
+            for r in self.db.execute(
+                    "SELECT name FROM apps WHERE project=?",
+                    (p,)).fetchall():
+                out.setdefault(r["name"], "admin")
+        return out
+
+    def is_member(self, user: str, app: str) -> bool:
+        return self.role_of(user, app) is not None
+
+    def open_apps(self) -> list[str]:
+        """Apps with zero allocated members — open to confirmed
+        users (the 'unattributed' bucket, pre-ACL leftovers)."""
+        return [r["name"] for r in self.db.execute(
+            "SELECT name FROM apps WHERE name NOT IN"
+            " (SELECT DISTINCT app FROM app_members)"
+            " ORDER BY name").fetchall()]
+
+    def all_users(self) -> list[str]:
+        return [r["username"] for r in self.db.execute(
+            "SELECT username FROM users WHERE confirmed=1"
+            " ORDER BY username").fetchall()]
+
+    def fact_app(self, fact_id: int) -> str | None:
+        r = self.db.execute(
+            "SELECT app FROM facts WHERE id=?", (fact_id,)).fetchone()
+        return r["app"] if r else None
 
     def _migrate(self):
         """Add columns older databases are missing."""
@@ -87,16 +242,46 @@ class Store:
         self.db.execute(
             "UPDATE facts SET category = lower(category)"
             " WHERE category <> lower(category)")
+        acols = {r[1] for r in self.db.execute(
+            "PRAGMA table_info(apps)")}
+        if "project" not in acols:
+            self.db.execute(
+                "ALTER TABLE apps ADD COLUMN project"
+                " TEXT NOT NULL DEFAULT ''")
+        # first run under ACL: existing apps become 'core' owned by the
+        # first configured superadmin — without one they stay memberless
+        # (= open to confirmed users) until claimed
+        n_members = self.db.execute(
+            "SELECT COUNT(*) c FROM app_members").fetchone()["c"]
+        if not n_members and config.SUPERADMINS:
+            owner = sorted(config.SUPERADMINS)[0]
+            self.db.execute(
+                "INSERT OR IGNORE INTO projects(name, created_by,"
+                " created_at) VALUES('core',?,?)", (owner, _now()))
+            for r in self.db.execute(
+                    "SELECT name FROM apps").fetchall():
+                if r["name"] == "unattributed":
+                    continue        # shared catch-all — stays open
+                self.db.execute(
+                    "UPDATE apps SET project='core' WHERE name=?",
+                    (r["name"],))
+                self.db.execute(
+                    "INSERT OR IGNORE INTO app_members(app, username,"
+                    " role) VALUES(?,?,'admin')", (r["name"], owner))
+        # the catch-all bucket always exists and stays memberless
+        # (open) so the offline floor / detection misses can land
+        self.add_app("unattributed", {"system": True})
         self.db.commit()
 
     # ---- apps ----
-    def add_app(self, name: str, meta: dict | None = None) -> None:
+    def add_app(self, name: str, meta: dict | None = None,
+                project: str = "") -> None:
         if not name:
             return
         self.db.execute(
-            "INSERT OR IGNORE INTO apps(name, meta_json, created_at)"
-            " VALUES(?,?,?)",
-            (name, json.dumps(meta or {}), _now()))
+            "INSERT OR IGNORE INTO apps(name, meta_json, project,"
+            " created_at) VALUES(?,?,?,?)",
+            (name, json.dumps(meta or {}), project, _now()))
         self.db.commit()
 
     def apps(self) -> list[str]:
@@ -352,6 +537,8 @@ class Store:
         staged = self.db.execute(
             "DELETE FROM staged WHERE ctx=? OR app=?",
             (name, name)).rowcount
+        self.db.execute(
+            "DELETE FROM app_members WHERE app=?", (name,))
         apps = self.db.execute(
             "DELETE FROM apps WHERE name=?", (name,)).rowcount
         self.db.commit()

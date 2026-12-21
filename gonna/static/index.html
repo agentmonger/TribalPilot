@@ -223,6 +223,28 @@
   pre.fact { background:#0b1017; padding:9px 12px; border-radius:6px; font-size:12px;
              overflow-x:auto; white-space:pre-wrap; margin:4px 0; }
   h3 { margin:4px 0 10px; font-size:15px; }
+  .mselect { width:100%; margin-bottom:10px; font-size:14px;
+           background:#0d141f; color:var(--text);
+           border:1px solid #2c3a52; border-radius:6px; padding:8px; }
+  .nov { position:fixed; inset:0; background:rgba(4,8,14,.72); z-index:60;
+         display:flex; align-items:center; justify-content:center; }
+  .novbox { background:#121a28; border:1px solid #2c3a52;
+            border-radius:10px; padding:18px; width:min(480px,92vw);
+            max-height:80vh; overflow-y:auto; }
+  .novbox h4 { margin:0 0 12px; }
+  .memrow { display:flex; align-items:center; gap:10px; font-size:13px;
+            padding:6px 4px; border-bottom:1px solid #1c2638; }
+  .memrow > span:first-child { flex:1; }
+  .prow { margin-bottom:14px; padding-bottom:12px;
+          border-bottom:1px solid #1c2638; }
+  .prow > b { color:var(--accent); }
+  .novbox select { background:#0d141f; color:var(--text);
+           border:1px solid #2c3a52; border-radius:5px;
+           font-size:12px; padding:6px; }
+  .knowgate { padding:34px 20px; text-align:center; }
+  .knowgate .primary { margin-top:12px; }
+  .kmembers { font-size:12px; padding:2px 8px; }
+  #tab-admin { margin-left:8px; }
 </style>
 </head>
 <body>
@@ -232,6 +254,8 @@
     <button id="tab-ask" class="active" onclick="show('ask')">Ask</button>
     <button id="tab-feed" onclick="show('feed')">Teach</button>
     <button id="tab-know" onclick="show('know')">Knowledge</button>
+    <button id="tab-admin" class="hidden" title="superadmin — projects & reps"
+            onclick="openAdmin()">⚙</button>
   </nav>
 </header>
 <main>
@@ -269,7 +293,7 @@
     <div class="maptools">
       <input class="asearch" id="asearch-feed" placeholder="find app…"
         oninput="setQuery(this.value)">
-      <button class="newapp" onclick="newApp()"
+      <button class="newapp hidden" id="newapp-btn" onclick="newApp()"
         title="register a new application">+ new app</button>
     </div>
     <button class="mapreset" title="reset layout — back to the original map"
@@ -504,8 +528,8 @@ function edgePairs(){
   }
   return out;
 }
-function edgeSvg(st, fit){
-  return edgePairs().map(([a,b])=>{
+function edgeSvg(st, fit, pairs){
+  return pairs.map(([a,b])=>{
     const hot = mapCenter && (a===mapCenter || b===mapCenter);
     return `<line x1="${mapPos[a].x*fit.s+fit.ox}" y1="${mapPos[a].y*fit.s+fit.oy}"` +
       ` x2="${mapPos[b].x*fit.s+fit.ox}" y2="${mapPos[b].y*fit.s+fit.oy}"` +
@@ -516,21 +540,33 @@ function edgeSvg(st, fit){
 // draw one stage from its current fit transform (no relayout)
 function drawStage(st){
   const w = st.querySelector('.mapworld');
-  const fit = st._fit, apps = lastGraph.apps;
+  const fit = st._fit;
+  const teach = st.id==='mapfull-feed';
+  // teach map is allocation-scoped once signed in: your apps + open apps
+  const apps = (teach && authToken)
+    ? lastGraph.apps.filter(a=>access.super || access.apps[a]
+                              || access.open.includes(a))
+    : lastGraph.apps;
+  const vis = new Set(apps);
+  const pairs = edgePairs().filter(p=>vis.has(p[0])&&vis.has(p[1]));
   const S = a => ({x:mapPos[a].x*fit.s+fit.ox, y:mapPos[a].y*fit.s+fit.oy});
   const svg = `<svg class="edges" width="${st.clientWidth}" height="${st.clientHeight}">`
-    + edgeSvg(st, fit) + `</svg>`;
+    + edgeSvg(st, fit, pairs) + `</svg>`;
   w.innerHTML = !apps.length
-    ? '<div class="small" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">no apps yet — teach me on the Teach tab</div>'
+    ? '<div class="small" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">' +
+      (teach && authToken ? 'no apps allocated to you yet — ask your project admin'
+                          : 'no apps yet — teach me on the Teach tab') + '</div>'
     : svg + apps.map(a=>{
         const p = S(a), hue = appHue(a);
         const dim = appQuery.trim() && !appMatch(a);
         return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}"` +
           ` data-app="${esc(a)}" style="left:${p.x}px;top:${p.y}px"` +
-          ` title="${esc(a)}"` +
+          ` title="${esc(a)}${teach&&access.apps[a]?' · '+access.apps[a]:''}"` +
           ` onpointerdown="mapDown(event,'${esc(a)}')">` +
-          `<button class="adel" title="delete ${esc(a)}" onpointerdown="event.stopPropagation()"` +
-          ` onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>` +
+          (teach && canAdminApp(a)
+            ? `<button class="adel" title="delete ${esc(a)}" onpointerdown="event.stopPropagation()"` +
+              ` onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>`
+            : '') +
           `<div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>` +
           `<div class="aname">${esc(a)}</div></div>`;
       }).join('');
@@ -652,9 +688,15 @@ function nodeMenu(view, a, x, y){
   m.className='nmenu'; m.id='nmenu';
   const hasSession = a===focusApp || (chatCache[view][a]||[]).length>0;
   const verb = view==='feed' ? 'teach' : 'ask';
-  m.innerHTML = `<div class="nmenu-h">${esc(a)}${a===focusApp?' · session':''}</div>` +
-    `<button onclick="event.stopPropagation();$('nmenu').remove();openChat('${view}','${esc(a)}')">` +
-    `${hasSession?'💬 resume '+verb:'💬 '+verb+' '+esc(a)}</button>` +
+  const ro = view==='feed' && authToken && !canEditApp(a);
+  m.innerHTML = `<div class="nmenu-h">${esc(a)}${a===focusApp?' · session':''}` +
+    `${view==='feed'&&access.apps[a]?' · '+access.apps[a]:''}</div>` +
+    `<button ${ro?'disabled title="viewer role — read only"':''}` +
+    ` onclick="event.stopPropagation();$('nmenu').remove();openChat('${view}','${esc(a)}')">` +
+    `${ro?'👁 view only':(hasSession?'💬 resume '+verb:'💬 '+verb+' '+esc(a))}</button>` +
+    (view==='feed' && canAdminApp(a)
+      ? `<button onclick="event.stopPropagation();$('nmenu').remove();openMembers('${esc(a)}')">👥 members</button>`
+      : '') +
     `<button onclick="event.stopPropagation();centerOn('${esc(a)}')">◎ center on map</button>`;
   document.body.appendChild(m);
   m.style.left = Math.min(x, innerWidth - m.offsetWidth - 8)+'px';
@@ -691,7 +733,7 @@ function refitMaps(){
   resetViews(); renderMaps(true);
 }
 document.addEventListener('keydown', e=>{
-  if(e.key==='Escape'){ closeChat('ask'); closeChat('feed'); }
+  if(e.key==='Escape'){ closeChat('ask'); closeChat('feed'); closeNov(); }
 });
 window.addEventListener('resize', ()=>renderMaps());
 // one styled modal for every confirm — native confirm/prompt can't
@@ -705,6 +747,13 @@ function modal(title, body, onConfirm, opts={}){
   ov.className = 'overlay';
   ov.innerHTML = `<div class="modal"><h4>${esc(title)}</h4>`
     + (body ? `<div class="mtext">${esc(body)}</div>` : '')
+    + (opts.select
+       ? `<select class="mselect" data-ms><option value="" disabled selected>` +
+         `${esc(opts.select.label||'choose…')}</option>` +
+         opts.select.options.map(o=>
+           `<option value="${esc(o)}">${esc(o)}</option>`).join('')
+         + `</select>`
+       : '')
     + fields.map((f,i)=>
         `<input data-mi="${i}" placeholder="${esc(f.placeholder)}">`)
       .join('')
@@ -717,6 +766,7 @@ function modal(title, body, onConfirm, opts={}){
   ov.querySelector('#m-no').onclick = close;
   ov.querySelector('#m-yes').onclick = ()=>{
     const ins = [...ov.querySelectorAll('[data-mi]')];
+    const sel = ov.querySelector('[data-ms]');
     const vals = ins.map(el=>el.value.trim());
     let bad = false;
     ins.forEach((el,i)=>{
@@ -726,17 +776,25 @@ function modal(title, body, onConfirm, opts={}){
       el.style.borderColor = miss ? '#a33' : '';
       bad = bad || miss;
     });
+    if(sel && !sel.value){ sel.style.borderColor='#a33'; bad=true; }
     if(bad) return;                              // stays open
-    close(); onConfirm(...vals);
+    close(); onConfirm(...vals, sel ? sel.value : undefined);
   };
   const inp = ov.querySelector('[data-mi]');
   if(inp) inp.focus();
 }
 async function deleteApp(a){
+  if(!authToken){
+    toast('sign in on the Teach tab to delete apps', false);
+    show('feed'); openChat('feed'); return;
+  }
+  if(!canAdminApp(a)){
+    toast(`only an admin of "${a}" can delete it`, false); return; }
   // show what it is before asking — a stray click can't wipe it,
   // and nobody deletes blind
-  const k = await fetch('/api/knowledge?app='+encodeURIComponent(a))
-    .then(r=>r.json()).catch(()=>({}));
+  const k = await fetch('/api/knowledge?app='+encodeURIComponent(a),
+    {headers:authHeaders()})
+    .then(r=>r.ok ? r.json() : {}).catch(()=>({}));
   const cats = k[a] || {};
   const n = Object.values(cats).reduce((s,v)=>s+v.length,0);
   const desc = ((cats.description||[])
@@ -785,20 +843,25 @@ function newApp(){
     toast('sign in on the Teach tab to create an app', false);
     show('feed'); openChat('feed'); return;
   }
+  if(!(access.super || access.projects.length)){
+    toast('only a project admin or the superadmin can register apps',
+      false); return;
+  }
   modal('new application',
     'the app appears on the map right away — teach it from here.',
-    async name=>{
+    async (name, _again, project)=>{
       const r = await fetch('/api/apps',{method:'POST',
         headers:{...authHeaders(),'Content-Type':'application/json'},
-        body:JSON.stringify({name})})
+        body:JSON.stringify({name, project})})
         .then(r=>r.json()).catch(e=>({error:String(e)}));
-      if(r.error){ toast('create failed: '+r.error, false); return; }
+      if(r.error){ toast('create failed: '+(r.error||r.detail), false); return; }
       adoptApp(r.app);
       chat=[]; teachLog=[{sys:`<b>${esc(r.app)}</b> created — teach me about it`}];
       renderChat(); renderTeach(); show('feed'); openChat('feed');
-      loadAppNodes(); refreshStageBar();
+      loadAccess(); loadAppNodes(); refreshStageBar();
     },
-    {inputs:[{placeholder:'app name'},
+    {select:{label:'project', options:access.projects},
+     inputs:[{placeholder:'app name'},
              {placeholder:'type it again to confirm'}],
      mustMatch:true, confirmLabel:'create'});
 }
@@ -1029,7 +1092,7 @@ async function doAuth(kind){
   authToken = r.token; me = r.user;
   sessionStorage.setItem('gonna_token', authToken);
   sessionStorage.setItem('gonna_user', me);
-  showAuth(); refreshStageBar(); checkPending();
+  showAuth(); refreshStageBar(); checkPending(); loadAccess();
 }
 
 // staged facts persist across logouts — offer resume or discard
@@ -1068,9 +1131,12 @@ async function rejectPending(ctx){
 // server rejected the token (restart wiped the in-memory store) —
 // clear local auth so the UI actually shows logged-out
 function dropAuth(){
-  authToken=''; me='';
+  authToken=''; me=''; access = {...NO_ACCESS}; accessReady=false;
   sessionStorage.removeItem('gonna_token');
   sessionStorage.removeItem('gonna_user');
+  $('newapp-btn')?.classList.add('hidden');
+  $('tab-admin').classList.add('hidden');
+  closeNov(); renderMaps();
   setStageCount(0); showAuth();
 }
 async function doLogout(){
@@ -1079,6 +1145,156 @@ async function doLogout(){
   dropAuth();
 }
 function authHeaders(){ return {'X-Gonna-Token': authToken}; }
+
+// ---- access control — drives all client-side gating; server still
+// enforces every rule (this only decides what the UI offers) ----
+let access = {super:false, apps:{}, projects:[], open:[], users:[]};
+let accessReady = false;
+const NO_ACCESS = {super:false, apps:{}, projects:[], open:[], users:[]};
+const myRole = a => access.apps[a];
+// edit is optimistic until access loads (server enforces anyway);
+// admin actions are pessimistic — never shown before we know
+const canEditApp = a => !accessReady || access.super
+  || ['editor','admin'].includes(access.apps[a])
+  || access.open.includes(a);
+const canAdminApp = a => accessReady
+  && (access.super || access.apps[a]==='admin');
+async function loadAccess(){
+  const r = await fetch('/api/my/access',{headers:authHeaders()})
+    .then(r=>r.ok ? r.json() : null).catch(()=>null);
+  access = r || {...NO_ACCESS};
+  accessReady = !!r;
+  $('newapp-btn')?.classList.toggle('hidden',
+    !(access.super || access.projects.length));
+  $('tab-admin').classList.toggle('hidden', !access.super);
+  renderMaps();
+}
+
+// ---- members + superadmin overlays (fixed, like the node menu) ----
+function closeNov(){ document.querySelectorAll('.nov').forEach(e=>e.remove()); }
+const userList = ()=>
+  `<datalist id="ulist">${access.users.map(u=>
+     `<option value="${esc(u)}">`).join('')}</datalist>`;
+async function openMembers(a){
+  closeNov();
+  const rows = await fetch('/api/apps/'+encodeURIComponent(a)+'/members',
+    {headers:authHeaders()}).then(r=>r.ok?r.json():[]).catch(()=>[]);
+  const ov = document.createElement('div');
+  ov.className='nov';
+  ov.innerHTML = `<div class="novbox"><h4>👥 ${esc(a)} — members</h4>` +
+    (rows.length ? rows.map(m=>
+      `<div class="memrow"><span>${esc(m.username)}</span>` +
+      `<span class="small">${esc(m.role)}</span>` +
+      `<button class="clear" title="remove ${esc(m.username)}" ` +
+      `onclick="delMember('${esc(a)}','${esc(m.username)}')">×</button></div>`
+      ).join('')
+    : '<div class="small">no members — this app is open to every ' +
+      'confirmed user (add one to restrict it)</div>') +
+    `<div class="chatbar" style="margin-top:12px">` +
+    `<input id="mem-email" list="ulist" placeholder="member email">` +
+    `<select id="mem-role"><option value="editor">editor</option>` +
+    `<option value="viewer">viewer</option>` +
+    `<option value="admin">admin</option></select>` +
+    `<button class="primary" onclick="addMember('${esc(a)}')">add</button>` +
+    `</div>` + userList() +
+    `<div class="mbtns"><button class="clear" ` +
+    `onclick="closeNov()">close</button></div></div>`;
+  ov.onclick = e=>{ if(e.target===ov) closeNov(); };
+  document.body.appendChild(ov);
+}
+async function addMember(a){
+  const username = $('mem-email').value.trim().toLowerCase();
+  const role = $('mem-role').value;
+  if(!username) return;
+  const r = await fetch('/api/apps/'+encodeURIComponent(a)+'/members',
+    {method:'POST',
+     headers:{...authHeaders(),'Content-Type':'application/json'},
+     body:JSON.stringify({username, role})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('add failed: '+(r.error||r.detail), false); return; }
+  toast(`${username} is now ${role} on ${a}`, true);
+  loadAccess(); openMembers(a);
+}
+async function delMember(a, u){
+  const r = await fetch('/api/apps/'+encodeURIComponent(a)+
+    '/members/'+encodeURIComponent(u),
+    {method:'DELETE', headers:authHeaders()})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('remove failed: '+(r.error||r.detail), false); return; }
+  if(u===me){ accessReady=false; }     // our own role may have changed
+  loadAccess(); openMembers(a);
+}
+
+// superadmin ⚙ — projects and their representatives
+async function openAdmin(){
+  closeNov();
+  const projs = await fetch('/api/projects',{headers:authHeaders()})
+    .then(r=>r.ok?r.json():[]).catch(()=>[]);
+  const ov = document.createElement('div');
+  ov.className='nov'; ov.id='adminov';
+  ov.innerHTML = `<div class="novbox"><h4>⚙ projects & representatives</h4>` +
+    (projs.length ? projs.map(p=>
+      `<div class="prow"><b>${esc(p.name)}</b>` +
+      (p.admins.length ? p.admins.map(u=>
+        `<div class="memrow"><span>${esc(u)}</span>` +
+        `<span class="small">rep</span>` +
+        `<button class="clear" title="remove rep" ` +
+        `onclick="delRep('${esc(p.name)}','${esc(u)}')">×</button></div>`
+        ).join('')
+      : '<div class="small" style="margin:6px 0">no representative yet</div>') +
+      `<div class="chatbar" style="margin-top:8px">` +
+      `<input id="rep-${esc(p.name)}" list="ulist" ` +
+      `placeholder="rep email">` +
+      `<button class="primary" ` +
+      `onclick="addRep('${esc(p.name)}')">assign</button></div></div>`
+      ).join('')
+    : '<div class="small">no projects yet — create one below</div>') +
+    `<div class="prow"><b>new project</b>` +
+    `<div class="chatbar" style="margin-top:8px">` +
+    `<input id="newproj" placeholder="project name">` +
+    `<button class="primary" onclick="addProject()">create</button>` +
+    `</div></div>` + userList() +
+    `<div class="mbtns"><button class="clear" ` +
+    `onclick="closeNov()">close</button></div></div>`;
+  ov.onclick = e=>{ if(e.target===ov) closeNov(); };
+  document.body.appendChild(ov);
+}
+async function addProject(){
+  const name = $('newproj').value.trim().toLowerCase();
+  if(!name) return;
+  const r = await fetch('/api/projects',{method:'POST',
+    headers:{...authHeaders(),'Content-Type':'application/json'},
+    body:JSON.stringify({name})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('create failed: '+(r.error||r.detail), false); return; }
+  toast(`project "${r.project}" created`, true);
+  loadAccess(); openAdmin();
+}
+async function addRep(p){
+  const username = $('rep-'+p).value.trim().toLowerCase();
+  if(!username) return;
+  const r = await fetch('/api/projects/'+encodeURIComponent(p)+'/admins',
+    {method:'POST',
+     headers:{...authHeaders(),'Content-Type':'application/json'},
+     body:JSON.stringify({username})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('assign failed: '+(r.error||r.detail), false); return; }
+  toast(`${username} represents ${p}`, true);
+  loadAccess(); openAdmin();
+}
+async function delRep(p, u){
+  const r = await fetch('/api/projects/'+encodeURIComponent(p)+
+    '/admins/'+encodeURIComponent(u),
+    {method:'DELETE', headers:authHeaders()})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('remove failed: '+(r.error||r.detail), false); return; }
+  loadAccess(); openAdmin();
+}
 
 // ---- teach thread ----
 sessionStorage.removeItem('gonna_teach');
@@ -1098,6 +1314,11 @@ let teachBusy = false;
 async function teach(){
   const text = $('tq').value.trim();
   if(teachBusy) return;
+  if(authToken && accessReady && focusApp && !newAppMode
+      && !canEditApp(focusApp)){
+    teachLog.push({sys:`you're a <b>viewer</b> on ` +
+      `<b>${esc(focusApp)}</b> — read-only; ask an app admin to teach`});
+    renderTeach(); return; }
   const fd = new FormData();
   let label = text;
   if(/^https?:\/\/\S+$/.test(text)){ fd.append('link', text); label = '🔗 ' + text; }
@@ -1123,6 +1344,13 @@ async function teach(){
       dropAuth();
       teachLog.push({sys: had ? 'session expired — log in again'
                               : 'sign in first — teaching needs a login'});
+      teachBusy=false; setBusy(TEACH_LOCK, false);
+      setBusyNode(busyApp, false); busyApp='';
+      renderTeach(); return; }
+    if(resp.status===403){
+      const d = await resp.json().catch(()=>({}));
+      teachLog.push({sys:'not allowed — ' +
+        (d.detail || 'ask an app admin to teach this app')});
       teachBusy=false; setBusy(TEACH_LOCK, false);
       setBusyNode(busyApp, false); busyApp='';
       renderTeach(); return; }
@@ -1234,19 +1462,31 @@ async function toggleRec(){
 // ---- knowledge view ----
 let knowData = {}, knowRows = [], knowApp = '';
 async function loadKnow(){
-  // all apps — even fact-less ones — so a freshly registered app is
-  // pickable; counts come from the knowledge projection
-  const [names, kd] = await Promise.all([
-    fetch('/api/apps').then(r=>r.json()),
-    fetch('/api/knowledge').then(r=>r.json())]);
+  if(!authToken){
+    knowApp = '';
+    $('know-apps').innerHTML = '';
+    $('know-list').innerHTML =
+      `<div class="knowgate small">knowledge is restricted — ` +
+      `sign in to see the apps allocated to you<br>` +
+      `<button class="primary" ` +
+      `onclick="show('feed');openChat('feed')">go to Teach — sign in</button></div>`;
+    return;
+  }
+  if(!accessReady) await loadAccess();
+  // allocated + open apps — even fact-less ones — so a freshly
+  // registered app is pickable; counts come from the knowledge view
+  const names = [...new Set(
+    [...Object.keys(access.apps), ...access.open])].sort();
+  const kd = await fetch('/api/knowledge',{headers:authHeaders()})
+    .then(r=>r.ok ? r.json() : {});
   knowData = kd;
   $('know-apps').innerHTML = names.length ? names.map(a=>{
     const n = Object.values(knowData[a]||{}).reduce((s,v)=>s+v.length,0);
     return `<div class="kapp" id="kapp-${esc(a)}" ` +
       `onclick="pickKnow('${esc(a)}')"><b>${esc(a)}</b>` +
       `<span class="small">${n} fact${n===1?'':'s'}</span></div>`;
-  }).join('') : '<div class="small">nothing recorded yet — ' +
-                 'teach me on the Teach tab</div>';
+  }).join('') : '<div class="small">no apps allocated to you yet — ' +
+                 'ask your project admin</div>';
   if(names.length)
     pickKnow(names.includes(knowApp) ? knowApp : names[0]);
   else $('know-list').innerHTML = '';
@@ -1256,20 +1496,30 @@ async function pickKnow(a){
   document.querySelectorAll('.kapp.sel')
     .forEach(e=>e.classList.remove('sel'));
   $('kapp-'+a)?.classList.add('sel');
-  const rows = await fetch('/api/facts?app='+encodeURIComponent(a))
-    .then(r=>r.json());
+  const rows = await fetch('/api/facts?app='+encodeURIComponent(a),
+    {headers:authHeaders()}).then(r=>r.ok ? r.json() : []);
   if(a !== knowApp) return;   // a newer click already picked — don't
                             // let this stale response overwrite it
   knowRows = rows;
   const cats = {};
   knowRows.forEach(r=>{ (cats[r.category] ||= []).push(r); });
-  $('know-list').innerHTML = `<h3>${esc(a)}</h3>` +
+  const editable = canEditApp(a);
+  $('know-list').innerHTML =
+    `<h3>${esc(a)}` +
+    (access.apps[a] ? ` <span class="small">· ${access.apps[a]}</span>` : '') +
+    (canAdminApp(a)
+      ? ` <button class="clear kmembers" title="manage members" ` +
+        `onclick="openMembers('${esc(a)}')">👥 members</button>` : '') +
+    `</h3>` +
     (knowRows.length ? Object.entries(cats).map(([cat,docs])=>
       `<div class="cat"><h4>${esc(cat)}</h4>` + docs.map(d=>
         `<div class="factrow"><pre class="fact" id="fpre-${d.id}">` +
         `${esc(JSON.stringify(d.data,null,1))}</pre>` +
-        `<button class="fedit" title="edit fact #${d.id}" ` +
-        `onclick="editFact(${d.id})">✎</button></div>`).join('')
+        (editable
+          ? `<button class="fedit" title="edit fact #${d.id}" ` +
+            `onclick="editFact(${d.id})">✎</button>`
+          : '') +
+        `</div>`).join('')
       + `</div>`).join('')
     : '<div class="small">no facts recorded yet</div>');
 }
@@ -1277,6 +1527,8 @@ async function pickKnow(a){
 // through PUT /api/facts/{id} (teach login required)
 function editFact(id){
   if(!authToken){ toast('sign in on the Teach tab first', false); return; }
+  if(!canEditApp(knowApp)){
+    toast(`you're a viewer on "${knowApp}" — read only`, false); return; }
   const row = knowRows.find(r=>r.id===id);
   const pre = $('fpre-'+id);
   if(!row || !pre) return;
@@ -1320,10 +1572,14 @@ $('lu').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); })
 $('lp').addEventListener('keydown', e=>{ if(e.key==='Enter') doAuth('login'); });
 renderChat();
 renderTeach();
-loadAppNodes();
 showAuth();
 refreshStageBar();
-if(authToken) checkPending();
+// a returning session needs its allocation before the teach map draws,
+// otherwise nodes flash unfiltered then snap
+if(authToken)
+  loadAccess().then(()=>{ loadAppNodes(); checkPending(); });
+else
+  loadAppNodes();
 </script>
 </body>
 </html>

@@ -64,6 +64,23 @@ def _staged_ctx(new_app: str, app_hint: str) -> str:
     return "new" if new_app else (app_hint or "")
 
 
+def _teach_gate(store: Store, user: str, app_hint: str,
+                new_app: str) -> str | None:
+    """Write-path gate shared by /api/feed + /api/feed/stream.
+    Returns an error message or None."""
+    if new_app:
+        if not store.projects_for_admin(user):
+            return ("only project representatives can create apps — "
+                    "ask a superadmin to assign you one")
+    elif app_hint:
+        if app_hint not in store.apps():
+            return (f'"{app_hint}" isn\'t registered — a project '
+                    "representative creates apps first")
+        if not store.can(user, app_hint, "editor"):
+            return f'no editor access on "{app_hint}" — ask its admin'
+    return None
+
+
 def _load_staged(store: Store, user: str, ctx: str) -> list:
     """Pending facts hydrated from the DB — survives restarts."""
     return store.stage_list(user, ctx)
@@ -196,13 +213,15 @@ def _sse(gen):
 
 class AppRequest(BaseModel):
     name: str
+    project: str = ""
 
 
 @app.post("/api/apps")
 def create_app(req: AppRequest,
                x_gonna_token: str | None = Header(None)):
-    """Explicit app creation — the rail's "+ new app" modal.
-    Apps still also spring from a first applied fact (intake path)."""
+    """Explicit app creation — the "+ new app" modal. Apps live in a
+    project: superadmin creates anywhere, a project admin (rep) only
+    in their own projects. The creator becomes the app's admin."""
     user = _user(x_gonna_token)
     name = re.sub(r"\s+", "", req.name.strip().lower())
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
@@ -212,8 +231,18 @@ def create_app(req: AppRequest,
     store = _ctx()
     if name in store.apps():
         return {"error": f'"{name}" already exists'}
-    store.add_app(name, {"created_by": user})
-    return {"ok": True, "app": name}
+    project = req.project.strip().lower()
+    # rep check before existence — strangers can't enumerate
+    # project names off the error shape
+    if project not in store.projects_for_admin(user):
+        raise HTTPException(
+            403, f'you\'re not a representative of "{project}"')
+    if project not in store.projects():
+        return {"error": f'no project "{req.project}" — ask a '
+                         "superadmin to create it"}
+    store.add_app(name, {"created_by": user}, project=project)
+    store.set_member(name, user, "admin")
+    return {"ok": True, "app": name, "project": project}
 
 
 @app.post("/api/ask")
@@ -324,6 +353,9 @@ async def feed(notes: str = Form(""),
     if err:
         return {"error": err}
     store = _ctx()
+    gate = _teach_gate(store, user, app_hint, new_app)
+    if gate:
+        return {"error": gate}
     llm = _llm()
     ctx = _staged_ctx(new_app, app_hint)
     sid = f"teach:{user}:{session_id}:{ctx}"
@@ -356,6 +388,11 @@ async def feed_stream(notes: str = Form(""),
                       x_gonna_token: str | None = Header(None)):
     user = _user(x_gonna_token)
     from ..agent.intake import feed_stream as run
+    gate = _teach_gate(_ctx(), user, app_hint, new_app)
+    if gate:
+        def err_gen():
+            yield {"type": "answer", "text": gate}
+        return _sse(err_gen())
     hint = ("NEW app the expert is starting — do NOT attach facts "
             "to any existing app; ask for its name if they haven't "
             "given it") if new_app else app_hint
@@ -416,12 +453,19 @@ def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
     ctx = _staged_ctx(new_app, app_hint)
     store = _ctx()
     pending = store.stage_list(user, ctx)
+    # apply only what the user may write: editor+ on a registered
+    # (or open/memberless) app — anything else stays staged and is
+    # reported back as skipped
+    allowed = [s for s in pending if s["app"] in store.apps()
+               and store.can(user, s["app"], "editor")]
     saved = [{"id": store.save_fact(s["app"], s["category"],
                                     s["data"], user),
               "app": s["app"], "category": s["category"]}
-             for s in pending]
-    store.stage_clear(user, ctx)
-    return {"applied": len(saved), "saved": saved}
+             for s in allowed]
+    for s in allowed:
+        store.stage_delete(user, ctx, s["sid"])
+    return {"applied": len(saved), "saved": saved,
+            "skipped": len(pending) - len(allowed)}
 
 
 @app.post("/api/feed/discard")
@@ -453,8 +497,13 @@ def graph():
 
 @app.delete("/api/apps/{name}")
 def delete_app(name: str, x_gonna_token: str | None = Header(None)):
-    _user(x_gonna_token)
-    r = _ctx().delete_app(name)
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if name not in store.apps():
+        return {"error": f"no app '{name}'"}
+    if not store.can(user, name, "admin"):
+        raise HTTPException(403, f'"{name}" needs an app admin')
+    r = store.delete_app(name)
     if not r["deleted"]:
         return {"error": f"no app '{name}'"}
     # drop in-memory chat history scoped to the app too
@@ -465,19 +514,153 @@ def delete_app(name: str, x_gonna_token: str | None = Header(None)):
 
 
 @app.get("/api/knowledge")
-def knowledge(app: str = ""):
-    # one grouped query — not apps×categories roundtrips
-    return _ctx().knowledge(app or None)
+def knowledge(app: str = "",
+              x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if app:
+        if not store.can(user, app, "viewer"):
+            raise HTTPException(
+                403, f'"{app}" isn\'t allocated to you')
+        return store.knowledge(app)
+    visible = set(store.apps_for(user)) | set(store.open_apps())
+    return {a: c for a, c in store.knowledge().items()
+            if a in visible}
 
 
 @app.get("/api/facts")
-def app_facts(app: str = ""):
-    # rows WITH ids — the Knowledge editor needs them for update;
-    # project only what the UI uses so teacher emails (source) and
-    # timestamps never leak to unauthenticated Ask-tab callers
-    return [{"id": r["id"], "app": r["app"],
-             "category": r["category"], "data": r["data"]}
-            for r in _ctx().facts(app)] if app else []
+def app_facts(app: str = "",
+              x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if app and store.can(user, app, "viewer"):
+        # project only what the UI uses — teacher emails (source)
+        # and timestamps never leave the server
+        return [{"id": r["id"], "app": r["app"],
+                 "category": r["category"], "data": r["data"]}
+                for r in store.facts(app)]
+    return []
+
+
+# ---- access model ------------------------------------------------
+
+@app.get("/api/my/access")
+def my_access(x_gonna_token: str | None = Header(None)):
+    """One call that drives all client-side gating."""
+    user = _user(x_gonna_token)
+    store = _ctx()
+    sup = store.is_super(user)
+    apps = store.apps_for(user)
+    projects = store.projects_for_admin(user)
+    manageable = sup or bool(projects) or "admin" in apps.values()
+    return {"super": sup, "apps": apps, "projects": projects,
+            "open": store.open_apps(),
+            "users": store.all_users() if manageable else []}
+
+
+@app.get("/api/projects")
+def list_projects(x_gonna_token: str | None = Header(None)):
+    """Super sees every project; a rep sees only their own."""
+    user = _user(x_gonna_token)
+    store = _ctx()
+    names = (store.projects() if store.is_super(user)
+             else store.projects_for_admin(user))
+    return [{"name": n, "admins": store.project_admins(n)}
+            for n in names]
+
+
+class ProjectRequest(BaseModel):
+    name: str
+
+
+def _super(store: Store, user: str):
+    if not store.is_super(user):
+        raise HTTPException(403, "superadmin only")
+
+
+@app.post("/api/projects")
+def create_project(req: ProjectRequest,
+                   x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    _super(store, user)
+    name = re.sub(r"\s+", "", req.name.strip().lower())
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", name):
+        return {"error": "project names follow the app rule — "
+                         "letters/digits plus -_."}
+    if not store.add_project(name, user):
+        return {"error": f'"{name}" already exists'}
+    return {"ok": True, "project": name}
+
+
+class RepRequest(BaseModel):
+    username: str
+
+
+@app.post("/api/projects/{name}/admins")
+def add_rep(name: str, req: RepRequest,
+            x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    _super(store, user)
+    if name not in store.projects():
+        return {"error": f'no project "{name}"'}
+    rep = req.username.strip().lower()
+    if rep not in store.all_users():
+        return {"error": f'"{rep}" hasn\'t signed up yet'}
+    store.set_project_admin(name, rep)
+    return {"ok": True, "project": name, "rep": rep}
+
+
+@app.delete("/api/projects/{name}/admins/{member}")
+def del_rep(name: str, member: str,
+            x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    _super(store, user)
+    return {"removed": store.remove_project_admin(name, member.lower())}
+
+
+class MemberRequest(BaseModel):
+    username: str
+    role: str = "editor"
+
+
+@app.get("/api/apps/{name}/members")
+def get_members(name: str,
+                x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if not store.can(user, name, "viewer"):
+        raise HTTPException(403, f'"{name}" isn\'t allocated to you')
+    return store.members(name)
+
+
+@app.post("/api/apps/{name}/members")
+def add_member(name: str, req: MemberRequest,
+               x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if not store.can(user, name, "admin"):
+        raise HTTPException(403, f'"{name}" needs an app admin')
+    if req.role not in ("admin", "editor", "viewer"):
+        return {"error": "role must be admin, editor or viewer"}
+    member = req.username.strip().lower()
+    if member not in store.all_users():
+        return {"error": f'"{member}" hasn\'t signed up yet'}
+    store.set_member(name, member, req.role)
+    return {"ok": True, "app": name, "member": member,
+            "role": req.role}
+
+
+@app.delete("/api/apps/{name}/members/{member}")
+def del_member(name: str, member: str,
+               x_gonna_token: str | None = Header(None)):
+    user = _user(x_gonna_token)
+    store = _ctx()
+    if not store.can(user, name, "admin"):
+        raise HTTPException(403, f'"{name}" needs an app admin')
+    return {"removed": store.remove_member(name, member.lower())}
 
 
 class FactUpdate(BaseModel):
@@ -488,7 +671,13 @@ class FactUpdate(BaseModel):
 @app.put("/api/facts/{fact_id}")
 def update_fact(fact_id: int, req: FactUpdate,
                 x_gonna_token: str | None = Header(None)):
-    _user(x_gonna_token)
-    if _ctx().update_fact(fact_id, req.category, req.data):
-        return {"ok": True}
-    return {"error": f"no fact #{fact_id}"}
+    user = _user(x_gonna_token)
+    store = _ctx()
+    target = store.fact_app(fact_id)
+    if target is None:
+        return {"error": f"no fact #{fact_id}"}
+    if not store.can(user, target, "editor"):
+        raise HTTPException(
+            403, f'no editor access on "{target}"')
+    store.update_fact(fact_id, req.category, req.data)
+    return {"ok": True}

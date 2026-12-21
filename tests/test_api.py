@@ -30,12 +30,13 @@ def test_endpoints(tmp_path, monkeypatch):
     r = c.post("/api/ask", json={"question": "what is app1"})
     assert r.status_code == 200 and "answer" in r.json()
 
-    # staged facts stay out of the registry until Apply
-    assert "unattributed" not in c.get("/api/apps").json()
+    # staged facts stay out of the registry until Apply —
+    # 'unattributed' the app is always seeded, but it has no facts
+    assert not c.get("/api/knowledge", headers=H).json().get(
+        "unattributed")
     r = c.post("/api/feed/apply", data={}, headers=H)
     assert r.json()["applied"] >= 1
-    assert "unattributed" in c.get("/api/apps").json()
-    k = c.get("/api/knowledge").json()
+    k = c.get("/api/knowledge", headers=H).json()
     assert "unattributed" in k and "notes" in k["unattributed"]
 
 
@@ -52,16 +53,18 @@ def test_update_fact_endpoint(tmp_path, monkeypatch):
     from gonna.store import Store
     fid = Store(tmp_path / "api.db").save_fact(
         "app1", "notes", {"text": "old"}, "test")
-    rows = c.get("/api/facts?app=app1").json()
+    rows = c.get("/api/facts?app=app1", headers=H).json()
     assert rows[0]["id"] == fid
-    # unauthenticated callers must never see teacher emails/timestamps
+    # unauthenticated callers get nothing at all now
+    assert c.get("/api/facts?app=app1").status_code == 401
+    # and teacher emails/timestamps never leave the server
     assert "source" not in rows[0] and "created_at" not in rows[0]
 
     r = c.put(f"/api/facts/{fid}",
               json={"category": "description",
                     "data": {"text": "new"}}, headers=H)
     assert r.json()["ok"]
-    k = c.get("/api/knowledge?app=app1").json()
+    k = c.get("/api/knowledge?app=app1", headers=H).json()
     assert k["app1"]["description"][0]["text"] == "new"
     assert "notes" not in k["app1"]
 
@@ -109,11 +112,22 @@ def test_create_app_endpoint(tmp_path, monkeypatch):
 
     assert c.post("/api/apps", json={"name": "app9"}).status_code == 401
     H = _login(c, tmp_path / "api.db")
-    r = c.post("/api/apps", json={"name": "App 9"}, headers=H)
-    assert r.json() == {"ok": True, "app": "app9"}   # normalized
-    r = c.post("/api/apps", json={"name": "app9"}, headers=H)
+    # only project representatives create apps
+    r = c.post("/api/apps", json={"name": "App 9", "project": "core"},
+               headers=H)
+    assert "project" in r.json()["error"]
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.add_project("core", "seed")
+    s.set_project_admin("core", "expert@corp.com")
+    r = c.post("/api/apps", json={"name": "App 9", "project": "core"},
+               headers=H)
+    assert r.json() == {"ok": True, "app": "app9", "project": "core"}
+    r = c.post("/api/apps", json={"name": "app9", "project": "core"},
+               headers=H)
     assert "already exists" in r.json()["error"]
-    assert c.get("/api/apps").json() == ["app9"]
+    assert [a for a in c.get("/api/apps").json()
+            if a != "unattributed"] == ["app9"]
 
 
 def test_feed_rejects_empty(tmp_path, monkeypatch):
@@ -184,7 +198,8 @@ def test_graph_endpoint(tmp_path, monkeypatch):
                 {"text": "standalone job"}, "expert")
     c = TestClient(app_mod.app)
     j = c.get("/api/graph").json()
-    assert set(j["apps"]) == {"order-api", "pay-ui", "etl-batch"}
+    assert set(j["apps"]) == {"order-api", "pay-ui", "etl-batch",
+                              "unattributed"}
     assert "pay-ui" in j["links"]["order-api"]
     assert "order-api" in j["links"]["pay-ui"]
     assert j["links"]["etl-batch"] == []
@@ -199,16 +214,101 @@ def test_delete_app_endpoint(tmp_path, monkeypatch):
     assert c.delete("/api/apps/app1").status_code == 401
     H = _login(c, tmp_path / "api.db")
 
-    c.post("/api/feed", data={"notes": "app1 is a thing"},
-           headers=H)
-    c.post("/api/feed/apply", data={}, headers=H)
-    # unattributed was created by the offline-floor apply
-    assert "unattributed" in c.get("/api/apps").json()
-    r = c.delete("/api/apps/unattributed", headers=H)
+    # memberless (open) apps can be edited but not deleted — admin
+    # role required, and memberless grants none
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.save_fact("app1", "notes", {"text": "x"}, "e")
+    assert c.delete("/api/apps/app1", headers=H).status_code == 403
+    s.set_member("app1", "expert@corp.com", "admin")
+    r = c.delete("/api/apps/app1", headers=H)
     assert r.json()["deleted"] and r.json()["facts"] >= 1
-    assert "unattributed" not in c.get("/api/apps").json()
-    r = c.delete("/api/apps/unattributed", headers=H)
+    assert "app1" not in c.get("/api/apps").json()
+    r = c.delete("/api/apps/app1", headers=H)
     assert "no app" in r.json()["error"]
+
+
+def test_access_enforcement(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.add_project("core", "seed")
+    s.set_project_admin("core", "expert@corp.com")
+    s.add_app("app1", project="core")
+    s.set_member("app1", "viewer@corp.com", "viewer")
+
+    H = _login(c, tmp_path / "api.db")            # expert = rep
+    HV = _login(c, tmp_path / "api.db",
+                user="viewer@corp.com")           # viewer on app1
+    HX = _login(c, tmp_path / "api.db",
+                user="stranger@corp.com")         # nobody
+
+    # /api/my/access reflects allocation
+    assert c.get("/api/my/access", headers=HV).json()["apps"] == {
+        "app1": "viewer"}
+    assert c.get("/api/my/access", headers=HX).json()["apps"] == {}
+
+    # viewer sees knowledge, stranger gets 403 on allocated app
+    assert c.get("/api/knowledge?app=app1", headers=HV).status_code == 200
+    assert c.get("/api/knowledge?app=app1", headers=HX).status_code == 403
+
+    # viewer can't teach, editor-level rep can
+    r = c.post("/api/feed", data={"notes": "x", "app_hint": "app1"},
+               headers=HV)
+    assert "no editor access" in r.json()["error"]
+    r = c.post("/api/feed", data={"notes": "x", "app_hint": "app1"},
+               headers=H)
+    assert "reply" in r.json() or r.json().get("saved") is not None \
+        or "error" not in r.json()
+
+    # viewer can't manage members; rep (project admin) can
+    r = c.post("/api/apps/app1/members",
+               json={"username": "stranger@corp.com", "role": "editor"},
+               headers=HV)
+    assert r.status_code == 403
+    r = c.post("/api/apps/app1/members",
+               json={"username": "stranger@corp.com", "role": "editor"},
+               headers=H)
+    assert r.json()["ok"]
+    # member list visible to members
+    ms = c.get("/api/apps/app1/members", headers=HV).json()
+    assert {m["username"] for m in ms} >= {
+        "viewer@corp.com", "stranger@corp.com"}
+
+    # projects: only superadmin
+    assert c.post("/api/projects", json={"name": "p2"},
+                  headers=H).status_code == 403
+
+
+def test_apply_skips_unallocated(tmp_path, monkeypatch):
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.save_fact("locked-app", "notes", {"text": "x"}, "e")
+    s.set_member("locked-app", "other@corp.com", "admin")
+    # stage two facts for the user: one on locked-app, one on the
+    # open 'unattributed' bucket
+    s.stage_put("expert@corp.com", "ctx", {
+        "sid": "s1", "app": "locked-app", "category": "notes",
+        "data": {"text": "denied"}, "source": "e"})
+    s.stage_put("expert@corp.com", "ctx", {
+        "sid": "s2", "app": "unattributed", "category": "notes",
+        "data": {"text": "ok"}, "source": "e"})
+    H = _login(c, tmp_path / "api.db")
+    r = c.post("/api/feed/apply", data={"app_hint": "ctx"}, headers=H)
+    assert r.json()["applied"] == 1 and r.json()["skipped"] == 1
+    # the denied fact stays staged, the applied one is gone
+    pending = s.stage_list("expert@corp.com", "ctx")
+    assert [p["app"] for p in pending] == ["locked-app"]
+    assert s.facts("unattributed")
 
 
 def test_confirm_token_single_use(tmp_path, monkeypatch):

@@ -6,7 +6,9 @@ def test_apps_and_facts(store):
                                 "command": "appctl status"}]}, "expert")
     store.save_fact("app2", "location",
                     {"hosts": ["t-02"]}, "link")
-    assert store.apps() == ["app1", "app2"]
+    # 'unattributed' is seeded as the open catch-all bucket
+    assert [a for a in store.apps() if a != "unattributed"] == [
+        "app1", "app2"]
     assert len(store.facts("app1")) == 2
     cmds = store.facts("app1", "commands")
     assert cmds[0]["data"]["items"][0]["command"] == "appctl status"
@@ -122,6 +124,38 @@ def test_staged_lifecycle(store):
     assert store.stage_clear("u", "app1") == 0        # idempotent
 
 
+def test_roles_and_access(store):
+    # memberless app → open to any confirmed user as viewer/editor
+    store.save_fact("app1", "notes", {"text": "x"}, "e")
+    assert store.can("u@x.co", "app1", "editor")
+    assert not store.can("u@x.co", "app1", "admin")
+    # viewer < editor < admin
+    store.set_member("app1", "v@x.co", "viewer")
+    assert store.can("v@x.co", "app1", "viewer")
+    assert not store.can("v@x.co", "app1", "editor")
+    store.set_member("app1", "e@x.co", "editor")
+    assert store.can("e@x.co", "app1", "editor")
+    assert not store.can("e@x.co", "app1", "admin")
+    store.set_member("app1", "a@x.co", "admin")
+    assert store.can("a@x.co", "app1", "admin")
+    # allocated app is closed to strangers
+    assert not store.can("u@x.co", "app1", "viewer")
+    # project admin inherits admin on all project apps
+    store.add_project("pay", "boss@x.co")
+    store.set_project_admin("pay", "rep@x.co")
+    store.add_app("app2", project="pay")
+    assert store.can("rep@x.co", "app2", "admin")
+    assert store.apps_for("rep@x.co")["app2"] == "admin"
+    # superadmin is admin on everything
+    from gonna import config
+    config.SUPERADMINS.add("boss@x.co")
+    try:
+        assert store.can("boss@x.co", "app2", "admin")
+        assert store.role_of("boss@x.co", "ghost") == "admin"
+    finally:
+        config.SUPERADMINS.discard("boss@x.co")
+
+
 def test_delete_app_cascade(store):
     store.save_fact("app1", "notes", {"text": "x"}, "e")
     store.stage_put("u", "app1", {"sid": "s1", "app": "app1",
@@ -130,5 +164,6 @@ def test_delete_app_cascade(store):
                                   "source": "e"})
     r = store.delete_app("app1")
     assert r == {"deleted": True, "facts": 1, "staged": 1}
-    assert store.apps() == [] and store.stage_pending("u") == []
+    assert store.apps() == ["unattributed"]
+    assert store.stage_pending("u") == []
     assert store.delete_app("app1")["deleted"] is False
