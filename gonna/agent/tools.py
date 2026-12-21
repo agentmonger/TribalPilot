@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Tools — the only way agents touch the world.
 
 Intake tools write to the store; answer tools only read. Each is a

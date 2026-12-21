@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 import os
 
 os.environ["GONNA_AGENT"] = "off"   # never hit Ollama in tests

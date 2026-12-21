@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """One LangGraph loop, shared by both agents.
 
 agent node (llm + tools bound) ↔ ToolNode — loops while the model

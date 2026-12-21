@@ -1,3 +1,5 @@
+// Copyright (C) 2026 gonna contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // gonna shared UI engine — map, auth, access gating, chat plumbing.
 // Each page (ask/teach/knowledge/projects) loads this plus a small
 // inline script; element lookups are guarded so missing page parts

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 def test_apps_and_facts(store):
     store.save_fact("app1", "description",
                     {"text": "order service"}, "expert")

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Answer agent — the user-facing expert.
 
 Read-only tools over the JSON fact store. The model decides which

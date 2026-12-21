@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """gonna API — thin HTTP layer over the two agents.
 
 POST /api/ask, /api/ask/stream    → answer agent (stream = SSE steps)

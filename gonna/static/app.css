@@ -1,3 +1,5 @@
+/* Copyright (C) 2026 gonna contributors
+   SPDX-License-Identifier: AGPL-3.0-only */
 :root { --bg:#0f1419; --panel:#1a2230; --text:#dbe4ee; --muted:#7d8aa0;
         --accent:#4ea1ff; --ok:#3fb96b; --warn:#e0a33e; --bad:#e05c5c; }
 * { box-sizing: border-box; }
@@ -265,3 +267,6 @@ h3 { margin:4px 0 10px; font-size:15px; }
 .knowgate { padding:34px 20px; text-align:center; }
 .knowgate .primary { margin-top:12px; }
 .kmembers { font-size:12px; padding:2px 8px; }
+/* copyright footer — matches the source-header line */
+.foot { text-align:center; color:var(--muted);
+        font-size:11px; padding:16px 0 12px; }

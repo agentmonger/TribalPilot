@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """URL → text for the intake agent's fetch_link tool.
 
 Plain HTML pages get tags stripped; .md/.txt/raw pass through;

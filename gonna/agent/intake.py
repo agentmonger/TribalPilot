@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Intake agent — the expert-facing learner.
 
 The expert feeds text, voice transcripts, files, or links; this agent

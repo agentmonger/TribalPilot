@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Org email — signup confirmation links.
 
 SMTP comes from GONNA_SMTP_* config. When no SMTP host is configured

@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Post-process a demo take → docs/demo.mp4 with narration.
 
     python scripts/finish_demo.py [take_dir] [out.mp4]

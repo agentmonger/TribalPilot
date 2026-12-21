@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """gonna demo recorder — drives the live UI on :8200 via Playwright
 and records the viewport to demo-take/*.webm.
 

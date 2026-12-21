@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Store — the app's memory. JSON facts, agent-shaped.
 
 apps(name, meta_json)              one row per app the expert taught

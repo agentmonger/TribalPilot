@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Runtime config — the ONLY place org knobs live.
 
 Everything below reads a GONNA_* environment variable. docker compose

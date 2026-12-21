@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 from gonna.agent import answer, intake
 from gonna.agent.llm import embedded_call
 

@@ -1,5 +1,7 @@
 # gonna — agentic ops assistant
 
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+
 A two-agent system that learns one app from an expert and answers
 questions about it — Llama (Ollama) + LangGraph do all the thinking;
 code is only persistence, tools, HTTP, and UI.
@@ -59,3 +61,20 @@ python scripts/finish_demo.py   # trim + TTS narration → docs/demo.mp4
 
 `docs/ROADMAP.md` lists proposed improvements; `docs/jira-backlog.csv`
 is the same backlog in Jira-importable form.
+
+## Licensing
+
+Copyright (C) 2026 gonna contributors.
+
+gonna is free and open source under the **GNU Affero General Public
+License v3.0** (AGPL-3.0) — see [`LICENSE`](LICENSE).
+
+**Commercial licenses** are available for companies that want to embed,
+re-brand, or host gonna without AGPL obligations. For commercial
+licensing inquiries, open a GitHub Discussion or contact the maintainer
+via the GitHub profile.
+
+## Attribution
+
+Built with [Llama](https://www.llama.com/) (via Ollama),
+subject to the Llama Community License.

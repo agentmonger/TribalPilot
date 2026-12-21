@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Audio → text via faster-whisper (lazy-loaded, CPU).
 
 Model from GONNA_WHISPER — default "base": "tiny" mishears too much

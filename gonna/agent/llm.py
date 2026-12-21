@@ -1,3 +1,5 @@
+# Copyright (C) 2026 gonna contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 """Ollama LLM — the only brain in the system.
 
 ChatOllama drives both LangGraph agents. `up()` is a cached health
