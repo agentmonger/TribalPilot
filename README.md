@@ -38,9 +38,12 @@ automatically:
   `GONNA_SMTP_*` (host/port/user/pass/from/TLS; 587 STARTTLS and
   465 SSL both supported)
 
-Teach access is email signup + password. With SMTP configured the
-signup emails a confirmation link; without it the UI shows the link
-directly (dev mode). Logins are blocked until confirmed.
+Accounts are provisioned, not self-signed-up: a superadmin assigns
+project owners, app admins add members, and an unknown email is
+created on the spot with `GONNA_DEFAULT_PASSWORD` (`changeme` unless
+overridden) plus a forced change at first login. Forgot-password
+emails a one-shot reset link with SMTP configured; without it the UI
+shows the link directly (dev mode).
 
 ## Dev
 

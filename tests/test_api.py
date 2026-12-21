@@ -507,6 +507,39 @@ def test_apply_skips_unallocated(tmp_path, monkeypatch):
     assert s.facts("unattributed")
 
 
+def test_apply_new_ctx_registers_app(tmp_path, monkeypatch):
+    """A 'new app' buffer names an unregistered app — apply registers
+    it under the rep's first project + makes them admin, so the
+    facts don't skip forever."""
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.add_project("core", "seed")
+    s.set_project_admin("core", "expert@corp.com")
+    s.stage_put("expert@corp.com", "new", {
+        "sid": "s1", "app": "brand-new", "category": "notes",
+        "data": {"text": "hello"}, "source": "e"})
+    H = _login(c, tmp_path / "api.db")
+    r = c.post("/api/feed/apply", data={"new_app": "1"}, headers=H)
+    assert r.json()["applied"] == 1 and r.json()["skipped"] == 0
+    assert "brand-new" in s.apps()
+    assert s.app_project("brand-new") == "core"
+    assert s.role_of("expert@corp.com", "brand-new") == "admin"
+    assert s.facts("brand-new")
+    # a non-rep's 'new' buffer can't conjure apps — stays staged
+    s.stage_put("viewer@corp.com", "new", {
+        "sid": "s1", "app": "sneaky", "category": "notes",
+        "data": {"text": "x"}, "source": "e"})
+    HV = _login(c, tmp_path / "api.db", user="viewer@corp.com")
+    r = c.post("/api/feed/apply", data={"new_app": "1"}, headers=HV)
+    assert r.json()["skipped"] == 1
+    assert "sneaky" not in s.apps()
+
+
 def test_confirm_token_single_use(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     monkeypatch.delenv("GONNA_SMTP_HOST", raising=False)

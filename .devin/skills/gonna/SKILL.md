@@ -51,8 +51,10 @@ Four pages sharing `gonna/static/app.css` + `app.js`:
 **Teach** `/teach` (login-gated map scoped to allocated+open apps;
 facts stage → Apply/Discard), **Knowledge** `/knowledge` (per-app
 fact view, role-gated ✎), **Projects** `/projects` (superadmin only —
-create/rename projects, assign or replace the rep/owner via
-`PATCH /api/projects/{name}`; unknown owner emails get provisioned).
+select a project from the dropdown, then rename it or
+add/remove owners — remove is retype-email confirmed;
+`PATCH /api/projects/{name}` also supports replace-all;
+unknown owner emails get provisioned).
 The map shows draggable app nodes (project-colored, cluster-gravity,
 project dropdown + fuzzy search), `+ new app` for reps, hover-× delete
 (type-the-name modal). Login lives on the nav — email chip →

@@ -27,9 +27,18 @@ def next_staged_id(staged: list) -> str:
 
 
 def _norm(app: str) -> str:
-    # whisper/voice often yields "app 1" for "app1" — spaces carry
-    # no meaning in app names here
+    # list_apps decorates names with " (project)" — a model copying
+    # that back into a lookup drops the suffix here; whisper/voice
+    # also yields "app 1" for "app1" — spaces carry no meaning
+    app = re.sub(r"\s*\([^)]*\)\s*$", "", app)
     return re.sub(r"\s+", "", app).lower()
+
+
+def _list_names(store: Store) -> str:
+    projs = store.app_projects()
+    names = [f"{a} ({projs[a]})" if projs.get(a) else a
+             for a in store.apps()]
+    return ", ".join(names) if names else "no apps recorded yet"
 
 
 def intake_tools(store: Store, source: str,
@@ -93,9 +102,9 @@ def intake_tools(store: Store, source: str,
 
     @tool
     def list_apps() -> str:
-        """List every app currently known."""
-        names = store.apps()
-        return ", ".join(names) if names else "no apps recorded yet"
+        """List every app currently known, each with its project
+        in parens — "cart-svc (payments)"."""
+        return _list_names(store)
 
     @tool
     def fetch_link(url: str) -> str:
@@ -133,9 +142,9 @@ def answer_tools(store: Store) -> list:
 
     @tool
     def list_apps() -> str:
-        """List every app currently known."""
-        names = store.apps()
-        return ", ".join(names) if names else "no apps recorded yet"
+        """List every app currently known, each with its project
+        in parens — "cart-svc (payments)"."""
+        return _list_names(store)
 
     @tool
     def get_facts(app: str, category: str = "") -> str:

@@ -547,6 +547,17 @@ def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
     ctx = _staged_ctx(new_app, app_hint)
     store = _ctx()
     pending = store.stage_list(user, ctx)
+    if ctx == "new":
+        # a "teach a new app" buffer names an app that may not be
+        # registered yet (the + new app modal usually creates it up
+        # front, but resumed 'new' sessions predate it) — register
+        # under the rep's first project or the facts skip forever
+        reps = store.projects_for_admin(user)
+        for s in pending:
+            if s["app"] not in store.apps() and reps:
+                store.add_app(s["app"], {"created_by": user},
+                              project=reps[0])
+                store.set_member(s["app"], user, "admin")
     # apply only what the user may write: editor+ on a registered
     # (or open/memberless) app — anything else stays staged and is
     # reported back as skipped
