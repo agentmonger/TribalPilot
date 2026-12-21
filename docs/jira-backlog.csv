@@ -1,25 +1,33 @@
-Issue Type,Summary,Description,Status,Priority
-Epic,tribalpilot v5 — agentic ops assistant,"Two-agent LangGraph ops assistant (intake + answer) over a JSON fact registry, FastAPI + single-file UI, Ollama llama3.1:8b.",Done,High
-Story,Core scaffold: config/store/agents/API/UI,"pyproject, Dockerfile, compose, config.py, store.py (JSON facts), agent layer, FastAPI + index.html.",Done,High
-Story,Docker build + live verification,"tribalpilot-tribalpilot-1 on :8200 via docker compose up -d --build.",Done,High
-Story,Staged facts + expert review flow,"Intake proposes, expert applies: staged table, stagebar UI, apply/discard/resume.",Done,High
-Story,Auth + persistent staging,"Email-confirm signup (SMTP + dev fallback), login gate on teach/create/delete, demo user.",Done,High
-Story,App delete flow with safety,"Description preview, type-name-to-confirm modal, crush/blink animations, cascade wipe of facts+staged+sessions.",Done,High
-Story,Modal-based app creation,"+ new app node → name+retype modal → POST /api/apps (auth-gated, normalized, dup-checked); no lifecycle through chat.",Done,High
-Story,Org config consolidation,"All TRIBALPILOT_* knobs in config.py + .env.example + compose interpolation; .env gitignored.",Done,High
-Story,Voice teach/ask (Whisper),"faster-whisper transcription, silence-hallucination guards (VAD, no_speech_prob).",Done,Medium
-Story,Labeled inference / honesty guard,"find_connections + get_category_facts tools, inferred: labeling, _flag_invented code-guard, amber UI + ≈ badge.",Done,High
-Story,Agent budgets + single-flight,"TRIBALPILOT_AGENT_STEPS/SECS budgets, /api/config, client abort + input lock during streams.",Done,High
-Story,Hardening + edge tests,"file:// scheme guard, hmac compare_digest, category case fold, session/token bounds, SSE headers, upload cap; 27 tests.",Done,Medium
-Story,UI polish,"Enter-send/Shift+Enter newline, SVG mic/stop icons, toasts, themed scrollbars, focus rings, styled modals.",Done,Medium
-Task,Fact delete in Knowledge tab,"× per fact row + DELETE /api/facts/{id} (auth); store.delete_fact exists.",To Do,High
-Task,Cross-app search tool,"search_all_apps(query) over facts.data_json for fleet questions like 'which app uses redis'.",To Do,High
-Task,Owner/contact app meta,"set_meta/get_meta tools + 'who owns X' answering via apps.meta_json.",To Do,Medium
-Task,Docker HEALTHCHECK,"curl -f :8200/api/config in Dockerfile.",To Do,Low
-Task,Richer teach uploads,"pypdf/python-docx extraction for .pdf/.docx drops.",To Do,Medium
-Task,Persistent auth tokens,"DB-backed hashed tokens so restarts don't force re-login.",To Do,Medium
-Task,Roles: reader/expert/admin,"users.role column; Ask open, Teach expert, admin manages users.",To Do,Medium
-Task,Registry export/import,"Download JSON backup + import endpoint (extends /api/knowledge).",To Do,Medium
-Task,Audit view in Knowledge tab,"Per-fact 'taught by X on date' from source + created_at.",To Do,Low
-Task,Whisper warmup,"Preload model at container start or on page load.",To Do,Low
-Task,Fact staleness flagging,"last_verified stamp; agent flags aged unverified facts.",To Do,Low
+Issue Type,Summary,Description,Status,Priority,Jira
+Epic,TribalPilot — agentic ops assistant,"Two-agent LangGraph ops assistant (intake + answer) over a JSON fact registry. FastAPI + 4-page UI, Ollama llama3.1:8b, SQLite registry, docker-compose deploy. AGPL-3.0.",In Progress,High,TRIB-1
+Story,Core scaffold: config/store/agents/API/UI,"pyproject, Dockerfile, compose, config.py, store.py (JSON facts), two-agent layer (intake+answer), FastAPI + UI.",Done,High,TRIB-2
+Story,Docker build + live verification,"Container on :8200 via docker compose up -d --build; Ollama via host.docker.internal.",Done,High,TRIB-3
+Story,Staged facts + expert review flow,"Intake proposes, expert applies: staged table, stage-bar UI, apply/discard/resume pending.",Done,High,TRIB-4
+Story,Provisioned accounts + forced password change,"No self-signup: admins provision accounts (project owners, app members); default password + must_change_pw gate; forgot-password reset links.",Done,High,TRIB-5
+Story,"Roles: superadmin + app members (admin/editor/viewer)","users.superadmin flag; app_members roles; open/memberless apps readable by confirmed users; members overlay with add/remove (retype-email confirm).",Done,High,TRIB-6
+Story,"Projects: owners, create/rename, superadmin page","project_members reps; POST/PATCH /api/projects (rename atomic, owner add/remove, auto-provision unknown emails); /projects select-then-edit page.",Done,High,TRIB-7
+Story,App create/delete with safety,"+ new app modal (name + project select, rep-gated) → POST /api/apps; node hover-× delete with type-the-name confirm, cascade wipe.",Done,High,TRIB-8
+Story,"UI split: Ask/Teach/Knowledge/Projects","4 pages sharing app.js+app.css engine; nav login chip → change-pw/sign-out menu; per-page gating via onAuthChange.",Done,High,TRIB-9
+Story,Map: project neighborhoods,"Project-colored nodes, cluster gravity, project dropdown filter, fuzzy search, drag/pin persist, crisp edges.",Done,High,TRIB-10
+Story,DB writer-lock fix,"isolation_level=None autocommit + explicit BEGIN IMMEDIATE/COMMIT/conn.rollback() — a failed write can no longer pin the WAL lock and break later writes.",Done,High,TRIB-11
+Story,Voice teach/ask (Whisper),"faster-whisper transcription, silence-hallucination guards (VAD, no_speech_prob).",Done,Medium,TRIB-12
+Story,Labeled inference / honesty guard,"find_connections + get_category_facts tools, inferred: labeling, code-span verbatim guard, amber UI + ≈ badge.",Done,High,TRIB-13
+Story,Agent budgets + single-flight,"TRIBALPILOT_AGENT_STEPS/SECS budgets, /api/config, client abort + input lock during streams.",Done,High,TRIB-14
+Story,Org config consolidation,"All TRIBALPILOT_* knobs in config.py + .env.example + compose interpolation; .env gitignored.",Done,High,TRIB-15
+Story,Prompts/tools synced to project model,"Stale rail/name-twice refs removed; list_apps returns 'app (project)'; _norm strips the suffix; feed_apply registers unregistered 'new' staged apps under the rep's project.",Done,High,TRIB-16
+Story,Hardening + test suite,"file:// scheme guard, hmac compare_digest, category case fold, session/token bounds, SSE headers, upload cap; 43 pytest tests green.",Done,Medium,TRIB-17
+Story,UI polish + confirm patterns,"Enter-send/Shift+Enter, SVG mic/stop icons, toasts, themed modals; retype-to-confirm remove for app members + project owners; select-dropdown pickers.",Done,Medium,TRIB-18
+Story,AGPL-3.0 licensing + headers,"LICENSE file, copyright headers on all sources, README badge + licensing section, page footers.",Done,Medium,TRIB-19
+Story,Narrated demo video + README gif,"docs/demo.mp4 narrated walkthrough (projects→owner→editor teach→staged apply→ask→knowledge); autoplaying .github/demo.gif; playwright recorder scripts.",Done,Medium,TRIB-20
+Story,Rename gonna → TribalPilot,"Package/env-prefix/header/db/session-keys/docker rename; repo transferred; @gonna.com sample data purged; volume name pinned.",Done,High,TRIB-21
+Task,Fact delete in Knowledge page,"× per fact row + DELETE /api/facts/{id} (auth-gated); store.delete_fact already exists.",To Do,High,TRIB-22
+Task,Cross-app search tool,"search_all_apps(query) over facts.data_json for fleet questions like 'which app uses redis'.",To Do,High,TRIB-23
+Task,Owner/contact meta for the agent,"Expose 'who owns/administers X' to the answer agent via a small read tool over project_members + apps meta.",To Do,Medium,TRIB-24
+Task,Docker HEALTHCHECK,"HEALTHCHECK CMD curl -f :8200/api/config in the Dockerfile.",To Do,Low,TRIB-25
+Task,Upload cap + types surfaced in Teach UI,"Show 25MB cap + accepted types near the attach button.",To Do,Low,TRIB-26
+Task,Richer teach uploads,"pypdf/python-docx extraction so .pdf/.docx runbooks drop straight in.",To Do,Medium,TRIB-27
+Task,Persistent auth tokens,"_TOKENS is in-memory; DB-backed hashed tokens (or signed cookie) so restarts don't force re-login.",To Do,Medium,TRIB-28
+Task,Registry export/import,"Download JSON backup + import endpoint (extends /api/knowledge).",To Do,Medium,TRIB-29
+Task,Audit view in Knowledge page,"Per-fact 'taught by X on date' from source + created_at.",To Do,Low,TRIB-30
+Task,Whisper warmup,"Preload the model lazily at container start or via /api/warm on page load.",To Do,Low,TRIB-31
+Task,Fact staleness flagging,"last_verified stamp; the agent flags aged unverified facts.",To Do,Low,TRIB-32
