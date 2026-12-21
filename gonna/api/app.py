@@ -20,6 +20,7 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import (FileResponse, HTMLResponse,
                                StreamingResponse)
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .. import config
@@ -220,8 +221,8 @@ def confirm(token: str = ""):
             "<p>invalid or already-used confirmation link</p>",
             status_code=404)
     return HTMLResponse(
-        f"<p><b>{user}</b> confirmed — you can log in on the Teach "
-        f"tab now.</p><p><a href='/'>back to gonna</a></p>")
+        f"<p><b>{user}</b> confirmed — you can log in now.</p>"
+        f"<p><a href='/teach'>back to gonna</a></p>")
 
 
 @app.post("/api/auth/login")
@@ -264,12 +265,31 @@ class AskRequest(BaseModel):
     app: str | None = None
 
 
-@app.get("/", include_in_schema=False)
-def index():
+def _page(name: str):
     # no-cache = always revalidate (ETag still serves a cheap 304) —
     # browsers must never run a stale UI against a rebuilt container
-    return FileResponse(STATIC / "index.html",
+    return FileResponse(STATIC / name,
                         headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return _page("index.html")
+
+
+@app.get("/teach", include_in_schema=False)
+def teach_page():
+    return _page("teach.html")
+
+
+@app.get("/knowledge", include_in_schema=False)
+def knowledge_page():
+    return _page("knowledge.html")
+
+
+@app.get("/projects", include_in_schema=False)
+def projects_page():
+    return _page("projects.html")
 
 
 def _sse(gen):
@@ -698,6 +718,42 @@ def del_rep(name: str, member: str,
     return {"removed": store.remove_project_admin(name, member.lower())}
 
 
+class ProjectPatch(BaseModel):
+    name: str = ""        # rename
+    rep: str = ""         # set sole representative ("change owner")
+
+
+@app.patch("/api/projects/{name}")
+def patch_project(name: str, req: ProjectPatch,
+                  x_gonna_token: str | None = Header(None)):
+    """Superadmin: rename a project and/or replace its rep. Both are
+    atomic in the store — apps and member rows move with the name."""
+    user = _user(x_gonna_token)
+    store = _ctx()
+    _super(store, user)
+    if name not in store.projects():
+        return {"error": f'no project "{name}"'}
+    if req.name:
+        new = re.sub(r"\s+", "", req.name.strip().lower())
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]{0,63}", new):
+            return {"error": "project names follow the app rule — "
+                             "letters/digits plus -_."}
+        if not store.rename_project(name, new):
+            return {"error": f'"{new}" already exists'}
+        name = new
+    if req.rep:
+        rep = req.rep.strip().lower()
+        provisioned = rep not in store.all_users()
+        # no public signup → naming an owner provisions the account
+        # (default password, forced change at first login)
+        if provisioned and not store.provision_user(rep):
+            return {"error": f'"{rep}" isn\'t a usable email'}
+        store.replace_project_admin(name, rep)
+        return {"ok": True, "project": name, "rep": rep,
+                "provisioned": provisioned}
+    return {"ok": True, "project": name}
+
+
 class MemberRequest(BaseModel):
     username: str
     role: str = "editor"
@@ -761,3 +817,8 @@ def update_fact(fact_id: int, req: FactUpdate,
             403, f'no editor access on "{target}"')
     store.update_fact(fact_id, req.category, req.data)
     return {"ok": True}
+
+
+# shared assets (app.css / app.js) for the split pages — after every
+# route so /api/* always wins
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

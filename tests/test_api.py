@@ -261,35 +261,57 @@ def test_graph_projects(tmp_path, monkeypatch):
 
 
 def test_project_filter_ui():
-    """Map toolbar: project dropdown precedes find-app on both stages
-    and scopes the fuzzy search (regression guard on the markup)."""
+    """Map toolbar: project dropdown precedes find-app on both map
+    pages and scopes the fuzzy search (regression guard on markup)."""
     from pathlib import Path
-    html = (Path(__file__).parent.parent
-            / "gonna" / "static" / "index.html").read_text("utf-8")
-    for sel, box in (("psel-ask", "asearch-ask"),
-                     ("psel-feed", "asearch-feed")):
+    static = Path(__file__).parent.parent / "gonna" / "static"
+    for page, sel, box in (("index.html", "psel-ask", "asearch-ask"),
+                           ("teach.html", "psel-feed", "asearch-feed")):
+        html = (static / page).read_text("utf-8")
         assert f'id="{sel}"' in html
         assert html.index(f'id="{sel}"') < html.index(f'id="{box}"')
-    assert ">all projects</option>" in html
+    js = (static / "app.js").read_text("utf-8")
+    assert ">all projects</option>" in js
     # appMatch rejects out-of-project apps → search finds only inside
     # the selected project; OPEN_KEY keeps the unprojected 'open'
     # option from colliding with the '' all-projects value
-    assert "projKey(name)!==projFilter" in html
-    assert "OPEN_KEY" in html
+    assert "projKey(name)!==projFilter" in js
+    assert "OPEN_KEY" in js
     # hidden until a second project exists — small registries stay
     # uncluttered
-    assert "projs.length<2" in html
+    assert "projs.length<2" in js
 
 
 def test_map_helpers_defined():
     """Every map helper invoked by pan/zoom/drag must exist — an
     undefined redrawEdges once left edges detached from nodes."""
     from pathlib import Path
-    html = (Path(__file__).parent.parent
-            / "gonna" / "static" / "index.html").read_text("utf-8")
+    js = (Path(__file__).parent.parent
+          / "gonna" / "static" / "app.js").read_text("utf-8")
     for fn in ("redrawEdges", "positionStage", "stageApps",
                "edgeSvg", "edgePairs", "fitMap"):
-        assert f"function {fn}" in html
+        assert f"function {fn}" in js
+
+
+def test_pages_and_nav():
+    """The UI is four pages sharing app.css/app.js — every page wires
+    the shared nav + userbox and its own stage markup."""
+    from pathlib import Path
+    static = Path(__file__).parent.parent / "gonna" / "static"
+    for page, tab in (("index.html", "tab-ask"),
+                      ("teach.html", "tab-feed"),
+                      ("knowledge.html", "tab-know"),
+                      ("projects.html", "tab-admin")):
+        html = (static / page).read_text("utf-8")
+        assert 'src="/static/app.js"' in html
+        assert 'href="/static/app.css"' in html
+        assert 'id="userbox"' in html          # login/email chip lives
+        assert f'id="{tab}" class="active"' in html   # right tab lit
+    # auth overlay is injected once by app.js — login + forgot + menu
+    js = (static / "app.js").read_text("utf-8")
+    for fn in ("openLogin", "openUmenu", "changePw", "doLogout",
+               "buildAuthDom", "initShared"):
+        assert f"function {fn}" in js
 
 
 def test_delete_app_endpoint(tmp_path, monkeypatch):
@@ -369,6 +391,69 @@ def test_access_enforcement(tmp_path, monkeypatch):
     # projects: only superadmin
     assert c.post("/api/projects", json={"name": "p2"},
                   headers=H).status_code == 403
+
+
+def test_patch_project(tmp_path, monkeypatch):
+    """Superadmin renames a project (apps + reps move atomically) and
+    swaps its owner — an unknown owner email gets provisioned."""
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    monkeypatch.setenv("GONNA_SUPERADMINS", "boss@corp.com")
+    from gonna import config
+    monkeypatch.setattr(config, "SUPERADMINS", {"boss@corp.com"})
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.add_project("pay", "boss@corp.com")
+    s.set_project_admin("pay", "rep@corp.com")
+    s.add_app("pay-a", project="pay")
+    s.add_app("pay-b", project="pay")
+    # the superadmin bootstrap already provisioned the boss account on
+    # the default password — set a real one so _login works
+    s.set_password("boss@corp.com", "pw1234")
+    s.db.close()
+
+    HS = _login(c, tmp_path / "api.db", user="boss@corp.com")
+    H = _login(c, tmp_path / "api.db", user="rep@corp.com")
+
+    # reps can't touch project admin — super only
+    assert c.patch("/api/projects/pay", json={"name": "payments"},
+                   headers=H).status_code == 403
+
+    # rename: apps + rep rows follow, old name gone
+    r = c.patch("/api/projects/pay", json={"name": "payments"},
+                headers=HS)
+    assert r.json() == {"ok": True, "project": "payments"}
+    names = [p["name"] for p in
+             c.get("/api/projects", headers=HS).json()]
+    # 'core' is the ACL backfill project; 'pay' became 'payments'
+    assert names == ["core", "payments"]
+    g = c.get("/api/graph").json()["projects"]
+    assert g["pay-a"] == g["pay-b"] == "payments"
+    # the rep keeps admin through the rename
+    assert c.get("/api/my/access", headers=H).json()["projects"] == [
+        "payments"]
+    # name collision → error, nothing moved
+    assert c.patch("/api/projects/payments", json={"name": "core"},
+                   headers=HS).json()["error"]
+    assert c.get("/api/projects", headers=HS).json()
+
+    # change owner: replaces all reps, provisions a new account
+    r = c.patch("/api/projects/payments", json={"rep": "new@corp.com"},
+                headers=HS)
+    assert r.json()["rep"] == "new@corp.com"
+    assert r.json()["provisioned"] is True
+    projs = {p["name"]: p for p in
+             c.get("/api/projects", headers=HS).json()}
+    assert projs["payments"]["admins"] == ["new@corp.com"]
+    # old rep lost the project; new owner can log in on the default
+    assert c.get("/api/my/access", headers=H).json()["projects"] == []
+    from gonna import config as _c
+    j = c.post("/api/auth/login", json={"username": "new@corp.com",
+               "password": _c.DEFAULT_PASSWORD}).json()
+    assert j["must_change"] is True
 
 
 def test_apply_skips_unallocated(tmp_path, monkeypatch):

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gonna — projects</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header>
+  <h1>gonna</h1>
+  <nav>
+    <a id="tab-ask" href="/">Ask</a>
+    <a id="tab-feed" href="/teach">Teach</a>
+    <a id="tab-know" href="/knowledge">Knowledge</a>
+    <a id="tab-admin" class="active" href="/projects"
+       title="superadmin — projects & reps">Projects</a>
+  </nav>
+  <div id="userbox"></div>
+</header>
+<main>
+
+<div class="panel"><h3>Projects & representatives</h3>
+  <div id="plist" class="small">loading…</div>
+</div>
+
+</main>
+<script src="/static/app.js"></script>
+<script>
+initShared();
+
+// superadmin page — create projects, rename them, assign/change their
+// representative (the "owner" who can register apps under it)
+async function loadProjects(){
+  const el = $('plist');
+  if(!authToken){
+    el.innerHTML =
+      `<div class="knowgate small">log in to manage projects<br>` +
+      `<button class="primary" style="margin-top:12px" ` +
+      `onclick="openLogin()">log in</button></div>`;
+    return;
+  }
+  if(!accessReady) await loadAccess();
+  if(!access.super){
+    el.innerHTML = '<div class="knowgate small">only the superadmin ' +
+      'manages projects — ask them for a representative slot</div>';
+    return;
+  }
+  const projs = await fetch('/api/projects',{headers:authHeaders()})
+    .then(r=>r.ok?r.json():[]).catch(()=>[]);
+  el.innerHTML =
+    (projs.length ? projs.map(p=>
+      `<div class="prow"><div class="pname"><b>${esc(p.name)}</b>` +
+      `<button class="clear" title="rename project" ` +
+      `onclick="renameProject('${esc(p.name)}')">✎</button>` +
+      `<button class="clear" title="set sole owner — replaces all reps" ` +
+      `onclick="setOwner('${esc(p.name)}')">⇄ owner</button></div>` +
+      (p.admins.length ? p.admins.map(u=>
+        `<div class="memrow"><span>${esc(u)}</span>` +
+        `<span class="small">rep</span>` +
+        `<button class="clear" title="remove rep" ` +
+        `onclick="delRep('${esc(p.name)}','${esc(u)}')">×</button></div>`
+        ).join('')
+      : '<div class="small" style="margin:6px 0">no representative yet</div>') +
+      `<div class="chatbar" style="margin-top:8px">` +
+      `<input id="rep-${esc(p.name)}" list="ulist" ` +
+      `placeholder="rep email">` +
+      `<button class="primary" ` +
+      `onclick="addRep('${esc(p.name)}')">assign</button></div></div>`
+      ).join('')
+    : '<div class="small">no projects yet — create one below</div>') +
+    `<div class="prow"><b>new project</b>` +
+    `<div class="chatbar" style="margin-top:8px">` +
+    `<input id="newproj" placeholder="project name">` +
+    `<button class="primary" onclick="addProject()">create</button>` +
+    `</div></div>` + userList();
+}
+async function addProject(){
+  const name = $('newproj').value.trim().toLowerCase();
+  if(!name) return;
+  const r = await fetch('/api/projects',{method:'POST',
+    headers:{...authHeaders(),'Content-Type':'application/json'},
+    body:JSON.stringify({name})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('create failed: '+(r.error||r.detail), false); return; }
+  toast(`project "${r.project}" created`, true);
+  loadAccess(); loadProjects();
+}
+async function addRep(p){
+  const username = $('rep-'+p).value.trim().toLowerCase();
+  if(!username) return;
+  const r = await fetch('/api/projects/'+encodeURIComponent(p)+'/admins',
+    {method:'POST',
+     headers:{...authHeaders(),'Content-Type':'application/json'},
+     body:JSON.stringify({username})})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('assign failed: '+(r.error||r.detail), false); return; }
+  toast(`${username} represents ${p}` +
+    (r.provisioned ? ' — account provisioned' : ''), true);
+  loadAccess(); loadProjects();
+}
+async function delRep(p, u){
+  const r = await fetch('/api/projects/'+encodeURIComponent(p)+
+    '/admins/'+encodeURIComponent(u),
+    {method:'DELETE', headers:authHeaders()})
+    .then(r=>r.json()).catch(e=>({error:String(e)}));
+  if(r.error || r.detail){
+    toast('remove failed: '+(r.error||r.detail), false); return; }
+  loadAccess(); loadProjects();
+}
+async function renameProject(p){
+  modal(`rename "${p}"`,
+    'every app and representative moves to the new name.',
+    async name=>{
+      const r = await fetch('/api/projects/'+encodeURIComponent(p),
+        {method:'PATCH',
+         headers:{...authHeaders(),'Content-Type':'application/json'},
+         body:JSON.stringify({name})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('rename failed: '+(r.error||r.detail), false); return; }
+      toast(`renamed to "${r.project}"`, true);
+      loadAccess(); loadProjects();
+    },
+    {input:'new project name', confirmLabel:'rename'});
+}
+async function setOwner(p){
+  modal(`owner of "${p}"`,
+    'replaces every current rep with this one person — an unknown ' +
+    'email gets provisioned (default password).',
+    async email=>{
+      const r = await fetch('/api/projects/'+encodeURIComponent(p),
+        {method:'PATCH',
+         headers:{...authHeaders(),'Content-Type':'application/json'},
+         body:JSON.stringify({rep:email})})
+        .then(r=>r.json()).catch(e=>({error:String(e)}));
+      if(r.error || r.detail){
+        toast('owner change failed: '+(r.error||r.detail), false);
+        return; }
+      toast(`${r.rep} owns ${r.project}` +
+        (r.provisioned ? ' — account provisioned' : ''), true);
+      loadAccess(); loadProjects();
+    },
+    {input:'owner email', confirmLabel:'set owner'});
+}
+
+window.onAuthChange = () => loadProjects();
+loadProjects();
+</script>
+</body>
+</html>

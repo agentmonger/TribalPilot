@@ -29,8 +29,15 @@ class Store:
         self._path = str(path)
         self._ver = 0        # bumped on writes that keep row counts —
                              # updates change edges without a count bump
+        # autocommit: a failed statement can never leave an open
+        # write txn pinning the WAL writer lock — that used to happen
+        # when a stream generator's Store outlived a rejected write
+        # (tool errors are caught, the agent keeps going, the lock
+        # stays held for the rest of the run). Multi-statement writes
+        # use explicit BEGIN IMMEDIATE/COMMIT where atomicity matters.
         self.db = sqlite3.connect(str(path), check_same_thread=False,
-                                  timeout=30)   # busy-wait writers
+                                  timeout=30,   # busy-wait writers
+                                  isolation_level=None)
         self.db.execute("PRAGMA journal_mode=WAL")  # readers never
                                                     # block writers
         self.db.row_factory = sqlite3.Row
@@ -118,6 +125,7 @@ class Store:
             self.db.commit()
             return True
         except sqlite3.IntegrityError:
+            self.db.rollback()
             return False
 
     def project_admins(self, project: str) -> list[str]:
@@ -137,6 +145,43 @@ class Store:
             (project, user.lower()))
         self.db.commit()
         return cur.rowcount > 0
+
+    def rename_project(self, old: str, new: str) -> bool:
+        """Rename a project and move every reference — rep rows and
+        apps — in one txn. False when the new name is taken."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            cur = self.db.execute(
+                "UPDATE projects SET name=? WHERE name=?", (new, old))
+            self.db.execute(
+                "UPDATE project_members SET project=? WHERE project=?",
+                (new, old))
+            self.db.execute(
+                "UPDATE apps SET project=? WHERE project=?",
+                (new, old))
+            self.db.execute("COMMIT")
+            return cur.rowcount > 0
+        except sqlite3.IntegrityError:     # new name already taken
+            self.db.execute("ROLLBACK")
+            return False
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
+
+    def replace_project_admin(self, project: str, user: str) -> None:
+        """Set the sole representative — 'change owner' semantics."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute(
+                "DELETE FROM project_members WHERE project=?",
+                (project,))
+            self.db.execute(
+                "INSERT INTO project_members(project, username, role)"
+                " VALUES(?,?,'admin')", (project, user.lower()))
+            self.db.execute("COMMIT")
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
 
     def projects_for_admin(self, user: str) -> list[str]:
         if self.is_super(user):
@@ -483,6 +528,7 @@ class Store:
             self.db.commit()
             return True
         except sqlite3.IntegrityError:
+            self.db.rollback()
             return False
 
     _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -601,19 +647,25 @@ class Store:
 
     def delete_app(self, name: str) -> dict:
         """Wipe an app everywhere: its row, all its facts, and every
-        staged proposal targeting it (as ctx or as mentioned app)."""
-        facts = self.db.execute(
-            "DELETE FROM facts WHERE app=?", (name,)).rowcount
-        staged = self.db.execute(
-            "DELETE FROM staged WHERE ctx=? OR app=?",
-            (name, name)).rowcount
-        self.db.execute(
-            "DELETE FROM app_members WHERE app=?", (name,))
-        apps = self.db.execute(
-            "DELETE FROM apps WHERE name=?", (name,)).rowcount
-        self.db.commit()
-        return {"deleted": bool(apps), "facts": facts,
-                "staged": staged}
+        staged proposal targeting it (as ctx or as mentioned app).
+        One txn — a half-deleted app is worse than a failed delete."""
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            facts = self.db.execute(
+                "DELETE FROM facts WHERE app=?", (name,)).rowcount
+            staged = self.db.execute(
+                "DELETE FROM staged WHERE ctx=? OR app=?",
+                (name, name)).rowcount
+            self.db.execute(
+                "DELETE FROM app_members WHERE app=?", (name,))
+            apps = self.db.execute(
+                "DELETE FROM apps WHERE name=?", (name,)).rowcount
+            self.db.execute("COMMIT")
+            return {"deleted": bool(apps), "facts": facts,
+                    "staged": staged}
+        except Exception:
+            self.db.execute("ROLLBACK")
+            raise
 
     def delete_fact(self, fact_id: int) -> bool:
         cur = self.db.execute("DELETE FROM facts WHERE id=?",
