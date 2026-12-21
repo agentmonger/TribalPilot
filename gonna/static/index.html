@@ -63,8 +63,6 @@
   .mapnode.dim { opacity:.12; }
   .mapnode.dim:hover { opacity:.85; }
   .mapnode.lit .aname { color:var(--text); font-weight:600; }
-  .mapnode.locked { opacity:.35; filter:saturate(.4); cursor:not-allowed; }
-  .mapnode.locked:hover { opacity:.6; }
   .adel { position:absolute; top:0; right:8px; opacity:0; border:none;
           background:none; color:var(--muted); cursor:pointer;
           font-size:13px; padding:2px 5px; z-index:3; }
@@ -599,19 +597,16 @@ function edgeSvg(st, fit, pairs){
       ` stroke-width="${hot?2:1.3}"><title>${esc(a)} ↔ ${esc(b)}</title></line>`;
   }).join('');
 }
-// apps visible on a stage — teach requires login, then shows the whole
-// registry: allocated/open apps are active, the rest render locked
-// (visible for discovery, not interactive); ask map shows everything
+// apps visible on a stage — teach requires login then shows only the
+// apps you own (allocated or open); ask map shows everything
 function stageApps(st){
   const teach = st.id==='mapfull-feed';
   if(teach && !authToken) return [];   // teach requires login first
-  return lastGraph.apps;
+  return teach
+    ? lastGraph.apps.filter(a=>access.super || access.apps[a]
+                              || access.open.includes(a))
+    : lastGraph.apps;
 }
-// teach node access tier: allocated (any role), open (memberless) or
-// super → active; anything else is locked. Optimistic until access
-// loads — server still enforces on every write
-const isLocked = a => accessReady
-  && !(access.super || access.apps[a] || access.open.includes(a));
 // draw one stage from its current fit transform (no relayout)
 function drawStage(st){
   const w = st.querySelector('.mapworld');
@@ -627,7 +622,7 @@ function drawStage(st){
   w.innerHTML = !apps.length
     ? '<div class="small" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">' +
       (teach ? (authToken
-          ? 'no apps registered yet — + new app once you have a project'
+          ? 'no apps allocated to you yet — ask your project admin'
           : 'log in to teach apps<br><button class="primary" style="margin-top:12px"' +
             ' onclick="openChat(\'feed\')">log in</button>')
             : 'no apps yet — teach me on the Teach tab') + '</div>'
@@ -636,13 +631,11 @@ function drawStage(st){
         const dim = (appQuery.trim() && !appMatch(a))
                  || (projFilter!=='' && projKey(a)!==projFilter);
         const lit = projFilter!=='' && projKey(a)===projFilter;
-        const locked = teach && isLocked(a);
         const proj = projOf(a);
-        return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''} ${lit?'lit':''} ${locked?'locked':''}"` +
+        return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''} ${lit?'lit':''}"` +
           ` data-app="${esc(a)}" style="left:${p.x}px;top:${p.y}px"` +
           ` title="${esc(a)}${proj?' · '+esc(proj):''}` +
-          `${teach&&access.apps[a]?' · '+access.apps[a]:''}` +
-          `${locked?' · locked':''}"` +
+          `${teach&&access.apps[a]?' · '+access.apps[a]:''}"` +
           ` onpointerdown="mapDown(event,'${esc(a)}')">` +
           (teach && canAdminApp(a)
             ? `<button class="adel" title="delete ${esc(a)}" onpointerdown="event.stopPropagation()"` +
@@ -730,10 +723,6 @@ let drag = null;
 function mapDown(ev, a){
   ev.preventDefault();
   const node = ev.currentTarget;
-  if(node.classList.contains('locked')){
-    toast(`${a} isn't allocated to you — ask your project admin`, false);
-    return;
-  }
   drag = {app:a, node, stage:node.closest('.mapfull'), moved:0, lx:ev.clientX, ly:ev.clientY};
   node.classList.add('drag');
   document.addEventListener('pointermove', mapMove);
