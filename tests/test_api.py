@@ -237,6 +237,48 @@ def test_graph_endpoint(tmp_path, monkeypatch):
     assert j["links"]["etl-batch"] == []
 
 
+def test_graph_projects(tmp_path, monkeypatch):
+    """/api/graph emits the app→project map the dropdown + scoped
+    search on the map toolbar are built from."""
+    monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
+    from gonna.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    from gonna.store import Store
+    s = Store(tmp_path / "api.db")
+    s.add_project("pay", "boss@x.co")
+    s.add_app("pay-a", project="pay")
+    s.add_app("pay-b", project="pay")
+    s.save_fact("loose", "notes", {"text": "x"}, "e")
+    c = TestClient(app_mod.app)
+    j = c.get("/api/graph").json()
+    assert j["projects"]["pay-a"] == "pay"
+    assert j["projects"]["pay-b"] == "pay"
+    # unprojected apps + the unattributed catch-all stay '' — the
+    # frontend renders them grey and never lists them as options
+    assert j["projects"]["loose"] == ""
+    assert j["projects"]["unattributed"] == ""
+    assert set(j["projects"]) == set(j["apps"])
+
+
+def test_project_filter_ui():
+    """Map toolbar: project dropdown precedes find-app on both stages
+    and scopes the fuzzy search (regression guard on the markup)."""
+    from pathlib import Path
+    html = (Path(__file__).parent.parent
+            / "gonna" / "static" / "index.html").read_text("utf-8")
+    for sel, box in (("psel-ask", "asearch-ask"),
+                     ("psel-feed", "asearch-feed")):
+        assert f'id="{sel}"' in html
+        assert html.index(f'id="{sel}"') < html.index(f'id="{box}"')
+    assert ">all projects</option>" in html
+    # appMatch rejects out-of-project apps → search finds only inside
+    # the selected project
+    assert "projOf(name)!==projFilter" in html
+    # hidden until a second project exists — small registries stay
+    # uncluttered
+    assert "projs.length<2" in html
+
+
 def test_delete_app_endpoint(tmp_path, monkeypatch):
     monkeypatch.setenv("GONNA_DB", str(tmp_path / "api.db"))
     from gonna.api import app as app_mod

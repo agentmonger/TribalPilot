@@ -156,6 +156,22 @@ def test_roles_and_access(store):
         config.SUPERADMINS.discard("boss@x.co")
 
 
+def test_app_projects(store):
+    # save_fact auto-creates apps unprojected → '' in the map, so the
+    # dropdown never offers them as an option
+    store.save_fact("a1", "notes", {"text": "x"}, "e")
+    store.add_app("a2", project="pay")
+    store.add_app("a3", project="pay")
+    store.add_app("a4", project="core")
+    p = store.app_projects()
+    assert p["a1"] == ""
+    assert p["a2"] == "pay" and p["a3"] == "pay" and p["a4"] == "core"
+    # every app is in the map — scoped search can reach any node
+    assert set(p) == set(store.apps())
+    # distinct non-empty values = the options the dropdown renders
+    assert sorted({v for v in p.values() if v}) == ["core", "pay"]
+
+
 def test_delete_app_cascade(store):
     store.save_fact("app1", "notes", {"text": "x"}, "e")
     store.stage_put("u", "app1", {"sid": "s1", "app": "app1",
