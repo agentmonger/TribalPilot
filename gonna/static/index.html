@@ -601,7 +601,8 @@ function edgeSvg(st, fit, pairs){
 // signed in: your apps + open apps; ask map shows everything
 function stageApps(st){
   const teach = st.id==='mapfull-feed';
-  return (teach && authToken)
+  if(teach && !authToken) return [];   // teach requires login first
+  return teach
     ? lastGraph.apps.filter(a=>access.super || access.apps[a]
                               || access.open.includes(a))
     : lastGraph.apps;
@@ -611,6 +612,7 @@ function drawStage(st){
   const w = st.querySelector('.mapworld');
   const fit = st._fit;
   const teach = st.id==='mapfull-feed';
+  st.querySelector('.maptools')?.classList.toggle('hidden', teach && !authToken);
   const apps = stageApps(st);
   const vis = new Set(apps);
   const pairs = edgePairs().filter(p=>vis.has(p[0])&&vis.has(p[1]));
@@ -619,8 +621,11 @@ function drawStage(st){
     + edgeSvg(st, fit, pairs) + `</svg>`;
   w.innerHTML = !apps.length
     ? '<div class="small" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)">' +
-      (teach && authToken ? 'no apps allocated to you yet — ask your project admin'
-                          : 'no apps yet — teach me on the Teach tab') + '</div>'
+      (teach ? (authToken
+          ? 'no apps allocated to you yet — ask your project admin'
+          : 'log in to teach apps<br><button class="primary" style="margin-top:12px"' +
+            ' onclick="openChat(\'feed\')">log in</button>')
+            : 'no apps yet — teach me on the Teach tab') + '</div>'
     : svg + apps.map(a=>{
         const p = S(a), hue = projColor(projOf(a));
         const dim = (appQuery.trim() && !appMatch(a))
@@ -1172,6 +1177,9 @@ async function doAuth(kind){
   sessionStorage.setItem('gonna_token', authToken);
   sessionStorage.setItem('gonna_user', me);
   showAuth(); refreshStageBar();
+  // logged in from the gated teach map (no app in session) — close the
+  // overlay so the user lands on their allocated apps
+  if(!focusApp) closeChat('feed');
   // a provisioned account can't touch anything until the default
   // password is replaced — block with a modal that has no cancel
   if(r.must_change){ forcePwChange(); return; }
