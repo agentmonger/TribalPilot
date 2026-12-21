@@ -262,6 +262,8 @@ def main():
     # outro narrated first so the card is sized to fit it — a fixed
     # duration was what crammed the closing line into a 1s window
     extra = narrate([
+        (0, "It runs on the LLM you already trust — your own Ollama "
+            "box, an OpenAI-compatible gateway, or Claude."),
         (0, "One command — docker compose up — and your team's "
             "tribal knowledge stops walking out the door."),
     ], take / "wav_outro")
@@ -278,7 +280,7 @@ def main():
     make_card(ff, logo, [
         ("TribalPilot", 44, "0x4ea1ff", 395),
         ("github.com/agentmonger/TribalPilot", 30, "0xdbe4ee", 458),
-        ("AGPL-3.0  ·  local-first  ·  docker compose up",
+        ("AGPL-3.0  ·  local-first  ·  any LLM — Ollama, OpenAI, Claude",
          24, "0x7d8aa0", 505),
         ("one command — and the knowledge stops walking out the door",
          22, "0x7d8aa0", 545),
