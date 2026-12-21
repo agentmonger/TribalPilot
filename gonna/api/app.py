@@ -564,7 +564,8 @@ def apps():
 @app.get("/api/graph")
 def graph():
     store = _ctx()
-    return {"apps": store.apps(), "links": store.links()}
+    return {"apps": store.apps(), "links": store.links(),
+            "projects": store.app_projects()}
 
 
 @app.delete("/api/apps/{name}")

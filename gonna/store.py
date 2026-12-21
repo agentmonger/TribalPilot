@@ -133,6 +133,11 @@ class Store:
             "SELECT project FROM project_members WHERE username=?"
             " ORDER BY project", (user,)).fetchall()]
 
+    def app_projects(self) -> dict:
+        """{app: project} — one shot for the graph payload."""
+        return {r["name"]: r["project"] for r in self.db.execute(
+            "SELECT name, project FROM apps")}
+
     def app_project(self, app: str) -> str:
         r = self.db.execute(
             "SELECT project FROM apps WHERE name=?", (app,)).fetchone()

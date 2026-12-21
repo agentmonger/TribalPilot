@@ -23,7 +23,16 @@
   .mapworld svg.edges { position:absolute; inset:0; z-index:1;
                         pointer-events:none; }
   .maptools { position:absolute; top:10px; left:10px; z-index:5;
-              display:flex; gap:6px; width:min(360px,70%); }
+              display:flex; flex-wrap:wrap; gap:6px; width:min(360px,70%); }
+  /* project chips — filter + color legend in one */
+  .pchips { flex-basis:100%; display:flex; flex-wrap:wrap; gap:5px; }
+  .pchip { display:inline-flex; align-items:center; gap:5px;
+           color:var(--muted); }
+  .pchip .cdot { width:8px; height:8px; border-radius:50%;
+           background:currentColor; display:inline-block; }
+  .pchip.on { color:var(--text); border-color:var(--pc,var(--accent));
+           background:#1a2438; }
+  .pchip:hover { color:var(--text); }
   .maptools .asearch { flex:1; }
   .maptools button { flex:none; font-size:12px; padding:6px 10px;
                      border:1px solid #26314a; border-radius:6px;
@@ -265,6 +274,7 @@
     <div class="maptools">
       <input class="asearch" id="asearch-ask" placeholder="find app…"
         oninput="setQuery(this.value)">
+      <div class="pchips" id="pchips-ask"></div>
     </div>
     <button class="mapreset" title="reset layout — back to the original map"
             onclick="refitMaps()">⟳</button>
@@ -295,6 +305,7 @@
         oninput="setQuery(this.value)">
       <button class="newapp hidden" id="newapp-btn" onclick="newApp()"
         title="register a new application">+ new app</button>
+      <div class="pchips" id="pchips-feed"></div>
     </div>
     <button class="mapreset" title="reset layout — back to the original map"
             onclick="refitMaps()">⟳</button>
@@ -397,6 +408,31 @@ function appAbbr(name){
     ? parts.map(p=>p[0]).join('').slice(0,3)          // payment-svc → PS
     : name.slice(0,2)).toUpperCase();
 }
+// project identity — same-project apps share a color, so the map
+// reads as neighborhoods; memberless/legacy '' project renders muted
+const projOf = a => (lastGraph.projects||{})[a] || '';
+const projColor = p => p
+  ? `hsl(${appHue('P:'+p)},65%,55%)`
+  : 'hsl(215,12%,45%)';
+// chip filter — '' = everything; chips double as the color legend
+let projFilter = '';
+function setProj(p){ projFilter = p; renderMaps(); }
+function renderProjChips(){
+  const projs = [...new Set(Object.values(lastGraph.projects||{}))]
+    .sort((a,b)=>(a||'~').localeCompare(b||'~'));
+  const html = projs.length>1
+    ? `<button class="pchip ${projFilter===''?'on':''}" ` +
+      `onclick="setProj('')">all</button>` +
+      projs.map(p=>
+        `<button class="pchip ${projFilter===p?'on':''}" ` +
+        `style="--pc:${projColor(p)}" ` +
+        `onclick="setProj('${esc(p)}')">` +
+        `<span class="cdot" style="color:${projColor(p)}"></span>` +
+        `${esc(p||'open')}</button>`).join('')
+    : '';
+  ['pchips-ask','pchips-feed'].forEach(id=>{
+    const e = $(id); if(e) e.innerHTML = html; });
+}
 // map search — one query shared by both tabs; the best match gets
 // pinned to the stage center, non-matches dim
 let appQuery = '';
@@ -428,8 +464,10 @@ function appMatch(name){
 let lastGraph = {apps:[], links:{}};
 async function loadAppNodes(){
   const g = await fetch('/api/graph').then(r=>r.json())
-    .catch(()=>({apps:[],links:{}}));
-  lastGraph = {apps:g.apps||[], links:g.links||{}};
+    .catch(()=>({apps:[],links:{},projects:{}}));
+  lastGraph = {apps:g.apps||[], links:g.links||{},
+               projects:g.projects||{}};
+  renderProjChips();
   renderMaps();
 }
 // pinned context bar — which app this pane's session is on; sits
@@ -440,8 +478,8 @@ function renderCtx(){
     if(newAppMode)
       e.innerHTML = 'session ▸ <b>new app</b> — teaching will register it';
     else if(focusApp){
-      const hue = appHue(focusApp);
-      e.innerHTML = `session ▸ <span class="cdot" style="color:hsl(${hue},70%,60%)"></span> <b>${esc(focusApp)}</b>`;
+      const hue = projColor(projOf(focusApp));
+      e.innerHTML = `session ▸ <span class="cdot" style="color:${hue}"></span> <b>${esc(focusApp)}</b>`;
     } else
       e.innerHTML = 'session ▸ <b>none</b> — click an app node on the map';
   });
@@ -450,6 +488,7 @@ function renderCtx(){
 // springs, center gravity; a pinned node stays put while others settle
 function layoutApps(iters, pin){
   const apps = lastGraph.apps, links = lastGraph.links || {};
+  const nProjects = new Set(apps.map(projOf)).size;
   const fixed = a => a===pin || pinned.has(a);
   apps.forEach((a,i)=>{
     if(!mapPos[a]){
@@ -475,6 +514,24 @@ function layoutApps(iters, pin){
       const f=(d-150)*0.04, fx=dx/d*f, fy=dy/d*f;
       if(!fixed(a)){ pa.x+=fx; pa.y+=fy; }
       if(!fixed(b)){ pb.x-=fx; pb.y-=fy; }
+    }
+    // project cohesion — same-project nodes drift toward their
+    // group's centroid so the map reads as neighborhoods
+    if(nProjects>1){
+      const cent = {};
+      for(const a of apps){
+        const c = cent[projOf(a)] ||= {x:0,y:0,n:0};
+        c.x+=mapPos[a].x; c.y+=mapPos[a].y; c.n++;
+      }
+      for(const a of apps){
+        if(fixed(a)) continue;
+        const c = cent[projOf(a)];
+        if(c && c.n>1){
+          const p = mapPos[a];
+          p.x += (c.x/c.n - p.x)*0.015;
+          p.y += (c.y/c.n - p.y)*0.015;
+        }
+      }
     }
     for(const a of apps){
       if(fixed(a)) continue;
@@ -534,7 +591,7 @@ function edgeSvg(st, fit, pairs){
     const hot = mapCenter && (a===mapCenter || b===mapCenter);
     return `<line x1="${mapPos[a].x*fit.s+fit.ox}" y1="${mapPos[a].y*fit.s+fit.oy}"` +
       ` x2="${mapPos[b].x*fit.s+fit.ox}" y2="${mapPos[b].y*fit.s+fit.oy}"` +
-      ` stroke="hsl(${appHue(a)},60%,55%)" stroke-opacity="${hot?'.85':'.22'}"` +
+      ` stroke="${projColor(projOf(a))}" stroke-opacity="${hot?'.85':'.22'}"` +
       ` stroke-width="${hot?2:1.3}"><title>${esc(a)} ↔ ${esc(b)}</title></line>`;
   }).join('');
 }
@@ -558,17 +615,20 @@ function drawStage(st){
       (teach && authToken ? 'no apps allocated to you yet — ask your project admin'
                           : 'no apps yet — teach me on the Teach tab') + '</div>'
     : svg + apps.map(a=>{
-        const p = S(a), hue = appHue(a);
-        const dim = appQuery.trim() && !appMatch(a);
+        const p = S(a), hue = projColor(projOf(a));
+        const dim = (appQuery.trim() && !appMatch(a))
+                 || (projFilter!=='' && projOf(a)!==projFilter);
+        const proj = projOf(a);
         return `<div class="mapnode ${a===mapCenter?'ctr':''} ${a===focusApp?'ctx':''} ${dim?'dim':''}"` +
           ` data-app="${esc(a)}" style="left:${p.x}px;top:${p.y}px"` +
-          ` title="${esc(a)}${teach&&access.apps[a]?' · '+access.apps[a]:''}"` +
+          ` title="${esc(a)}${proj?' · '+esc(proj):''}` +
+          `${teach&&access.apps[a]?' · '+access.apps[a]:''}"` +
           ` onpointerdown="mapDown(event,'${esc(a)}')">` +
           (teach && canAdminApp(a)
             ? `<button class="adel" title="delete ${esc(a)}" onpointerdown="event.stopPropagation()"` +
               ` onclick="event.stopPropagation();deleteApp('${esc(a)}')">×</button>`
             : '') +
-          `<div class="adot" style="border-color:hsl(${hue},70%,55%);color:hsl(${hue},70%,60%)">${esc(appAbbr(a))}</div>` +
+          `<div class="adot" style="border-color:${hue};color:${hue}">${esc(appAbbr(a))}</div>` +
           `<div class="aname">${esc(a)}</div></div>`;
       }).join('');
 }
