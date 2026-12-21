@@ -46,14 +46,19 @@ The container has no sqlite3 CLI — inspect the DB with python as above.
 
 ## UI
 
-Three tabs: **Ask** (open, session memory, SSE step stream),
-**Teach** (login-gated; email signup + confirmation, or "demo user";
-facts stage for review → Apply/Discard), **Knowledge** (per-app fact
-view). Left rail lists app nodes (hue + abbreviation per name),
-`+ new app` (name-twice modal → `POST /api/apps`), and hover-×
-delete (type-the-name modal → `DELETE /api/apps/{app}`). Both are
-login-gated; the agents never create/delete apps via chat — the
-prompts point users at the rail.
+Four pages sharing `gonna/static/app.css` + `app.js`:
+**Ask** `/` (open, session memory, SSE step stream),
+**Teach** `/teach` (login-gated map scoped to allocated+open apps;
+facts stage → Apply/Discard), **Knowledge** `/knowledge` (per-app
+fact view, role-gated ✎), **Projects** `/projects` (superadmin only —
+create/rename projects, assign or replace the rep/owner via
+`PATCH /api/projects/{name}`; unknown owner emails get provisioned).
+The map shows draggable app nodes (project-colored, cluster-gravity,
+project dropdown + fuzzy search), `+ new app` for reps, hover-× delete
+(type-the-name modal). Login lives on the nav — email chip →
+change-password/sign-out menu. No public signup: admins provision
+accounts (default password, forced change). The agents never
+create/delete apps via chat.
 
 ## Conventions
 
