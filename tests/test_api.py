@@ -283,11 +283,33 @@ def test_project_filter_ui():
 
 
 def test_map_helpers_defined():
-    """Every map helper invoked by pan/zoom/drag must exist — an
-    undefined redrawEdges once left edges detached from nodes."""
+    """Every function an inline on*= handler names must exist on
+    its page (or in app.js) — an undefined redrawEdges once left
+    edges detached from nodes, and the page split multiplied the
+    places a handler can drift from its definition."""
+    import re
     from pathlib import Path
-    js = (Path(__file__).parent.parent
-          / "gonna" / "static" / "app.js").read_text("utf-8")
+    static = Path(__file__).parent.parent / "gonna" / "static"
+    js = (static / "app.js").read_text("utf-8")
+    pages = ("index.html", "teach.html", "knowledge.html",
+             "projects.html")
+    for page in pages:
+        html = (static / page).read_text("utf-8")
+        names = set(re.findall(r'on\w+="([a-zA-Z_]+)\(', html))
+        names.discard("if")          # onclick="if(cond)fn()"
+        for name in names:
+            assert (f"function {name}" in html + js), \
+                f"{page}: handler {name}() is not defined"
+    # same check for markup app.js injects at runtime (nmenu, nov…)
+    # — those handlers land on whichever page hosts the element
+    injected = set(re.findall(r'on\w+="([a-zA-Z_]+)\(', js))
+    injected.discard("if")
+    allsrc = js + "".join((static / p).read_text("utf-8")
+                          for p in pages)
+    for name in injected:
+        assert f"function {name}" in allsrc, \
+            f"app.js injects a handler {name}() nothing defines"
+    # and the map pipeline pieces called only from JS internals
     for fn in ("redrawEdges", "positionStage", "stageApps",
                "edgeSvg", "edgePairs", "fitMap"):
         assert f"function {fn}" in js

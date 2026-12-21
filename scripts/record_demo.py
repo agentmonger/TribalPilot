@@ -15,6 +15,7 @@ registry stays clean.
 """
 import json
 import os
+import subprocess
 import time
 import urllib.request
 from contextlib import contextmanager
@@ -24,6 +25,8 @@ from playwright.sync_api import sync_playwright
 BASE = os.environ.get("GONNA_DEMO_URL", "http://localhost:8200")
 OUT = "demo-take"
 W, H = 1280, 720
+DEMO_USER = "demo@gonna.local"
+DEMO_PW = "demo-pass-123"
 
 CAPTION_JS = """(text) => {
   let el = document.getElementById('__cap');
@@ -105,19 +108,54 @@ def wait_answer(page, pane, inp, timeout=100000):
     time.sleep(0.5)
 
 
+def _seed(code):
+    """Run a Store snippet inside the container — there is no
+    public signup, so demo state can only be created server-side."""
+    subprocess.run(["docker", "compose", "exec", "-T", "gonna",
+                    "python", "-c", code], check=True)
+
+
+def seed():
+    """Provision the demo account (admin of cart-svc) — forced-change
+    flag cleared up front so the login isn't blocked."""
+    _seed("from gonna.store import Store\n"
+          "s=Store('/data/gonna.db')\n"
+          f"s.provision_user({DEMO_USER!r})\n"
+          f"s.set_password({DEMO_USER!r},{DEMO_PW!r})\n"
+          "s.add_app('cart-svc')\n"
+          f"s.set_member('cart-svc',{DEMO_USER!r},'admin')\n")
+
+
+def demo_token():
+    body = json.dumps({"username": DEMO_USER,
+                       "password": DEMO_PW}).encode()
+    req = urllib.request.Request(BASE + "/api/auth/login",
+                                 data=body, method="POST",
+                                 headers={"Content-Type":
+                                          "application/json"})
+    return json.loads(urllib.request.urlopen(req).read())["token"]
+
+
 def cleanup():
-    """Delete the demo app so the registry stays clean."""
+    """Delete the demo app + account so the registry stays clean."""
     try:
-        req = urllib.request.Request(BASE + "/api/auth/demo",
-                                     data=b"{}", method="POST")
-        tok = json.loads(urllib.request.urlopen(req).read())["token"]
         req = urllib.request.Request(
             BASE + "/api/apps/cart-svc", method="DELETE",
-            headers={"X-Gonna-Token": tok})
+            headers={"X-Gonna-Token": demo_token()})
         urllib.request.urlopen(req)
         print("cleaned up cart-svc")
     except Exception as e:
         print("cleanup skipped:", e)
+    try:
+        _seed("from gonna.store import Store\n"
+              "s=Store('/data/gonna.db')\n"
+              "s.db.execute('DELETE FROM app_members WHERE username=?'"
+              f",({DEMO_USER!r},))\n"
+              "s.db.execute('DELETE FROM users WHERE username=?'"
+              f",({DEMO_USER!r},))\n")
+        print("cleaned up demo account")
+    except Exception as e:
+        print("account cleanup skipped:", e)
 
 
 def run():
@@ -130,6 +168,7 @@ def run():
     page = ctx.new_page()
     global T0
     T0 = time.monotonic()
+    seed()
 
     try:
         # ---- title ----
@@ -139,11 +178,18 @@ def run():
 
         # ---- teach ----
         beat(page, "The expert teaches on the Teach tab — "
-                   "demo login, one click", 2)
-        page.click("#tab-feed")
-        page.get_by_text("continue as demo user").click()
-        page.locator("#teachbox").wait_for(timeout=15000)
-        pulse(page.locator("#teachbox"), 1800)
+                   "provisioned login, no public signup", 2)
+        page.click("#tab-feed")                       # nav link → /teach
+        page.locator("#userbox .ubtn").click()        # 'log in'
+        page.fill("#lu", DEMO_USER)
+        page.fill("#lp", DEMO_PW)
+        page.locator("#authov button.primary").click()
+        node = page.locator('.mapnode[data-app="cart-svc"]').first
+        node.wait_for(timeout=15000)
+        node.click()
+        page.locator("#nmenu button").first.click()   # 💬 teach cart-svc
+        page.locator("#tchat").wait_for(timeout=15000)
+        pulse(page.locator("#chatov-feed .panel"), 1800)
         time.sleep(1)
 
         beat(page, "Just describe the app in plain words — "
@@ -177,15 +223,14 @@ def run():
 
         # ---- ask ----
         beat(page, "Users ask on the Ask tab — pick the app "
-                   "on the rail", 2.5)
-        page.click("#tab-ask")
-        node = page.locator('.anode[data-app="cart-svc"]').first
+                   "on the map", 2.5)
+        page.click("#tab-ask")                        # nav link → /
+        node = page.locator('.mapnode[data-app="cart-svc"]').first
         node.wait_for(timeout=15000)
         pulse(node, 1600)
         node.click()
-        # picking a node opens the switch-focus modal — confirm it
-        page.locator("#m-yes").wait_for(timeout=10000)
-        page.locator("#m-yes").click()
+        page.locator("#nmenu button").first.click()   # 💬 ask cart-svc
+        page.locator("#chat").wait_for(timeout=10000)
         time.sleep(0.8)
 
         beat(page, "Recorded knowledge answers straight — "
@@ -225,8 +270,10 @@ def run():
         # ---- knowledge ----
         beat(page, "The Knowledge tab shows the raw record "
                    "behind every answer", 2.5)
-        page.click("#tab-know")
-        time.sleep(2.5)
+        page.click("#tab-know")                       # → /knowledge
+        page.locator("#know-apps .kapp").first.wait_for(timeout=15000)
+        page.locator("#know-apps .kapp").first.click()
+        time.sleep(2)
 
         beat(page, "docker compose up — every knob is a GONNA_* "
                    "env var; facts vs inference is always visible",

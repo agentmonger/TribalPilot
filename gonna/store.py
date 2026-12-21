@@ -162,10 +162,10 @@ class Store:
             self.db.execute("COMMIT")
             return cur.rowcount > 0
         except sqlite3.IntegrityError:     # new name already taken
-            self.db.execute("ROLLBACK")
+            self.db.rollback()
             return False
         except Exception:
-            self.db.execute("ROLLBACK")
+            self.db.rollback()
             raise
 
     def replace_project_admin(self, project: str, user: str) -> None:
@@ -180,7 +180,7 @@ class Store:
                 " VALUES(?,?,'admin')", (project, user.lower()))
             self.db.execute("COMMIT")
         except Exception:
-            self.db.execute("ROLLBACK")
+            self.db.rollback()
             raise
 
     def projects_for_admin(self, user: str) -> list[str]:
@@ -664,7 +664,7 @@ class Store:
             return {"deleted": bool(apps), "facts": facts,
                     "staged": staged}
         except Exception:
-            self.db.execute("ROLLBACK")
+            self.db.rollback()
             raise
 
     def delete_fact(self, fact_id: int) -> bool:

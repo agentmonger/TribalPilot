@@ -55,7 +55,7 @@ const projColor = p => p
 // project exists so a small registry keeps the toolbar minimal.
 // Unprojected apps bucket under OPEN_KEY — a control char no real
 // project name can equal, so 'open' can't collide with 'all projects'
-const OPEN_KEY = '';
+const OPEN_KEY = '\u0001';
 const projKey = a => projOf(a) || OPEN_KEY;
 let projFilter = '';
 function setProj(p){ projFilter = p; renderMaps(); }
@@ -817,6 +817,7 @@ function forcePwChange(){
       }
       toast('password set — welcome', true);
       window.checkPending?.(); loadAccess();
+      window.onAuthChange?.();
     },
     {inputs:[{placeholder:'new password (8+ chars)',type:'password'},
              {placeholder:'type it again',type:'password'}],
