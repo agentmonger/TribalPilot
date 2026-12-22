@@ -575,3 +575,28 @@ def test_confirm_token_single_use(tmp_path, monkeypatch):
     j2 = c.post("/api/auth/forgot",
                 json={"username": "ghost@x.co"}).json()
     assert j2["ok"] and "dev_reset" not in j2
+
+
+def test_feed_parts_link_handling(tmp_path, monkeypatch):
+    """_feed_parts inlines fetched link content like a file upload;
+    fetch failures and empty bodies fall back to the fetch_link
+    tool instruction."""
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    import tribalpilot.learn.fetch as fetch_mod
+
+    monkeypatch.setattr(fetch_mod, "fetch_text",
+                        lambda u: "# readme\nstuff")
+    parts, err = app_mod._feed_parts("", "https://x/y", None)
+    assert err is None and parts[0][1] == "link"
+    assert parts[0][0].startswith("[link: https://x/y]")
+    assert "# readme" in parts[0][0]
+
+    for bad in ("clone failed: nope", "only http(s) links can be "
+                "fetched", ""):
+        monkeypatch.setattr(fetch_mod, "fetch_text", lambda u: bad)
+        parts, err = app_mod._feed_parts("", "https://x/y", None)
+        assert err is None
+        assert parts[0][0].startswith("Expert shared this link")
+        assert "https://x/y" in parts[0][0]

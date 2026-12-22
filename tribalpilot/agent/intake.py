@@ -17,7 +17,7 @@ from .. import config
 from ..store import Store
 from . import graph
 from .prompts import INTAKE
-from .tools import describe_tools, intake_tools, next_staged_id
+from .tools import _norm, describe_tools, intake_tools, next_staged_id
 
 
 def _user_msg(text: str, source: str, hint: str) -> str:
@@ -87,7 +87,7 @@ def feed(text: str, store: Store, llm, source: str = "expert",
         # a teachable payload; stage/save it raw for review
         if staged is not None:
             staged.append({"sid": next_staged_id(staged),
-                           "app": focus or "unattributed",
+                           "app": _norm(focus) or "unattributed",
                            "category": "notes",
                            "data": {"text": text[:config.SNIP_CHARS]},
                            "source": source})
@@ -184,7 +184,7 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
                        "the raw content as a note"}
         if staged is not None:
             staged.append({"sid": next_staged_id(staged),
-                           "app": focus or "unattributed",
+                           "app": _norm(focus) or "unattributed",
                            "category": "notes",
                            "data": {"text": text[:config.SNIP_CHARS]},
                            "source": source})

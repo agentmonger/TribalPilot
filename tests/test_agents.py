@@ -77,6 +77,53 @@ def test_intake_no_nudge_on_plain_chat(store):
     assert r["reply"] == "hi there"
 
 
+def test_intake_last_resort_stages_raw(store):
+    """Both runs drift → the payload lands as a raw notes fact under
+    the focus app instead of vanishing."""
+    buf = []
+    llm = FakeLLM([{"text": "here's how GitHub works…"},
+                   {"text": "still explaining…"}])
+    r = intake.feed("repo doc text", store, llm, source="link",
+                    staged=buf, focus="app1")
+    assert len(buf) == 1
+    assert buf[0]["app"] == "app1" and buf[0]["category"] == "notes"
+    assert buf[0]["data"]["text"] == "repo doc text"
+    assert "not lost" in r["reply"]
+
+
+def test_intake_last_resort_unattributed(store):
+    """No focus → the raw note goes to the unattributed catch-all."""
+    buf = []
+    llm = FakeLLM([{"text": "x"}, {"text": "y"}])
+    intake.feed("doc", store, llm, source="file", staged=buf)
+    assert buf[0]["app"] == "unattributed"
+
+
+def test_intake_last_resort_direct_save(store):
+    """staged=None → the raw note saves straight to unattributed and
+    is reported in `saved`."""
+    llm = FakeLLM([{"text": "x"}, {"text": "y"}])
+    r = intake.feed("doc body", store, llm, source="link")
+    facts = store.facts("unattributed")
+    assert len(facts) == 1 and facts[0]["data"]["text"] == "doc body"
+    assert r["saved"] and "not lost" in r["reply"]
+
+
+def test_intake_stream_last_resort(store):
+    """The stream variant emits both honesty steps and ends with the
+    note + a staged row."""
+    buf = []
+    llm = FakeLLM([{"text": "drift"}, {"text": "drift again"}])
+    evs = list(intake.feed_stream("doc", store, llm, source="link",
+                                  staged=buf))
+    steps = [e["text"] for e in evs if e["type"] == "step"]
+    assert any("re-extracting" in s for s in steps)
+    assert any("raw content" in s for s in steps)
+    final = evs[-1]
+    assert final["type"] == "answer" and "not lost" in final["text"]
+    assert buf[0]["category"] == "notes"
+
+
 def test_intake_offline_floor(store):
     r = intake.feed("app1 runs on t-01", store, None)
     assert "offline" in r["reply"]
@@ -242,6 +289,14 @@ def test_promote_recorded_commands(store):
     store.save_fact("app1", "description",
                     {"text": "payment gateway"}, "expert")
     out = answer._flag_invented("it's a 'payment gateway'", store)
+    assert "```" not in out
+    # key-segment matching: 'transcript'/'executive' contain
+    # 'script'/'exec' as substrings but aren't command keys
+    store.save_fact("app1", "notes",
+                    {"transcript": "deploy went fine",
+                     "executive": "sara signed off"}, "expert")
+    out = answer._flag_invented(
+        "'deploy went fine' and 'sara signed off'", store)
     assert "```" not in out
 
 

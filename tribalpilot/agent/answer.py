@@ -25,12 +25,20 @@ def _recorded_commands(store: Store) -> set[str]:
     facts. The promotion pass wraps these in fences so the UI renders
     them as copyable boxes even when the model didn't fence them."""
     out: set[str] = set()
+    cmd_parts = {"command", "commands", "cmd", "cmds", "script",
+                 "scripts", "exec", "executable", "entrypoint",
+                 "run", "shell", "cli"}
+
+    def cmd_key(k: str) -> bool:
+        # segment match — 'deploy_cmd' counts, 'transcript' and
+        # 'executive' don't
+        return bool(set(re.split(r"[^a-z0-9]+", k.lower()))
+                    & cmd_parts)
 
     def walk(v, in_cmd=False):
         if isinstance(v, dict):
             for k, x in v.items():
-                walk(x, in_cmd or bool(
-                    re.search(r"command|cmd|script|exec", k, re.I)))
+                walk(x, in_cmd or cmd_key(k))
         elif isinstance(v, list):
             for x in v:
                 walk(x, in_cmd)
@@ -39,7 +47,7 @@ def _recorded_commands(store: Store) -> set[str]:
 
     for a in store.apps():
         for r in store.facts(a):
-            walk(r["data"], r["category"] == "commands")
+            walk(r["data"], r["category"] in ("command", "commands"))
     return out
 
 

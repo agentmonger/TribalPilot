@@ -430,7 +430,8 @@ def _feed_parts(notes: str, link: str,
             # the fetch_link tool's indirection
             from ..learn.fetch import fetch_text
             body = fetch_text(url)
-            if body.startswith(("clone failed", "only http")):
+            if (not body.strip()
+                    or body.startswith(("clone failed", "only http"))):
                 raise ValueError(body)
             parts.append((f"[link: {url}]\n{body[:DOC_CHARS]}", "link"))
         except Exception:
@@ -465,13 +466,13 @@ async def feed(notes: str = Form(""),
                x_tribalpilot_token: str | None = Header(None)):
     user = _user(x_tribalpilot_token)
     from ..agent.intake import feed as run
-    parts, err = _feed_parts(notes, link, file)
-    if err:
-        return {"error": err}
     store = _ctx()
     gate = _teach_gate(store, user, app_hint, new_app)
     if gate:
         return {"error": gate}
+    parts, err = _feed_parts(notes, link, file)
+    if err:
+        return {"error": err}
     llm = _llm()
     ctx = _staged_ctx(new_app, app_hint)
     sid = f"teach:{user}:{session_id}:{ctx}"
