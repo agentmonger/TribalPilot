@@ -423,8 +423,21 @@ def _feed_parts(notes: str, link: str,
     if notes.strip():
         parts.append((notes, "expert"))
     if link.strip():
-        parts.append((f"Expert shared this link — fetch and learn "
-                      f"it: {link}", "link"))
+        url = link.strip()
+        try:
+            # inline the content like a file upload — small models
+            # record inlined text far more reliably than they use
+            # the fetch_link tool's indirection
+            from ..learn.fetch import fetch_text
+            body = fetch_text(url)
+            if body.startswith(("clone failed", "only http")):
+                raise ValueError(body)
+            parts.append((f"[link: {url}]\n{body[:DOC_CHARS]}", "link"))
+        except Exception:
+            # fetch failed — hand the URL to the agent's fetch_link
+            # tool instead so it can retry/inspect live
+            parts.append((f"Expert shared this link — fetch and "
+                          f"learn it: {url}", "link"))
     if file and file.filename:
         dest = _save_upload(file)
         if dest is None:

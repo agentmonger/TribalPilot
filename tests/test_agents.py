@@ -52,6 +52,31 @@ def test_intake_focus_blocks_cross_app(store):
     assert "app2" in r["reply"]
 
 
+def test_intake_nudges_when_nothing_saved(store):
+    """Teachable input (link/file) with zero saves → nudge re-run —
+    the drifted 'helpful answer' failure mode."""
+    buf = []
+    llm = FakeLLM([
+        {"text": "let me explain how GitHub repos work…"},  # drifted
+        {"tool": "save_fact", "args": {"app": "pokerpilot",
+                                       "category": "description",
+                                       "data": {"text": "poker app"}}},
+        {"text": "staged 1 fact."},
+    ])
+    r = intake.feed("doc text", store, llm, source="link", staged=buf)
+    assert buf and buf[0]["app"] == "pokerpilot"
+    assert r["reply"] == "staged 1 fact."
+
+
+def test_intake_no_nudge_on_plain_chat(store):
+    """A chat turn staging nothing is legitimate — 'expert' source
+    doesn't get the re-run."""
+    buf = []
+    llm = FakeLLM([{"text": "hi there"}, {"text": "nudged"}])
+    r = intake.feed("hello", store, llm, source="expert", staged=buf)
+    assert r["reply"] == "hi there"
+
+
 def test_intake_offline_floor(store):
     r = intake.feed("app1 runs on t-01", store, None)
     assert "offline" in r["reply"]
