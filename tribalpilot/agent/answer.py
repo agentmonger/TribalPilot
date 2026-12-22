@@ -19,11 +19,37 @@ from .prompts import ANSWER
 from .tools import answer_tools, describe_tools
 
 
+def _recorded_commands(store: Store) -> set[str]:
+    """Verbatim command strings from the registry — leaf strings under
+    command-ish keys, plus every string inside 'commands'-category
+    facts. The promotion pass wraps these in fences so the UI renders
+    them as copyable boxes even when the model didn't fence them."""
+    out: set[str] = set()
+
+    def walk(v, in_cmd=False):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                walk(x, in_cmd or bool(
+                    re.search(r"command|cmd|script|exec", k, re.I)))
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, in_cmd)
+        elif in_cmd and isinstance(v, str):
+            out.add(re.sub(r"\s+", " ", v.strip()).lower())
+
+    for a in store.apps():
+        for r in store.facts(a):
+            walk(r["data"], r["category"] == "commands")
+    return out
+
+
 def _flag_invented(answer: str, store: Store) -> str:
     """Honesty guard #2 — code spans carry registry authority (fenced
     blocks even render as copyable boxes). If a span's content isn't
     verbatim in recorded facts, the model invented it: strip the
-    code styling and relabel so invention can't pose as record."""
+    code styling and relabel so invention can't pose as record.
+    The mirror image: a recorded command typed inline (backticked or
+    quoted) gets promoted to a fence so it renders as a box anyway."""
     blob = re.sub(r"\s+", " ", json.dumps(
         [r["data"] for a in store.apps() for r in store.facts(a)]
     ).lower())
@@ -56,6 +82,20 @@ def _flag_invented(answer: str, store: Store) -> str:
                 return f"{cmd} (inferred)"
             return m.group(0)
         segs[i] = re.sub(r"`([^`\n]+)`", fix, segs[i])
+    # promotion: verbatim recorded commands typed as `code` or
+    # 'quoted'/'"quoted"' inline become fenced boxes. Only strings
+    # recorded AS commands qualify — recorded prose like 'payment
+    # gateway' stays prose
+    recorded = _recorded_commands(store)
+
+    def promote(m):
+        cmd = re.sub(r"\s+", " ", m.group(1).strip()).lower()
+        return (f"\n```sh\n{m.group(1).strip()}\n```\n"
+                if cmd in recorded else m.group(0))
+    for i in range(0, len(segs), 2):
+        segs[i] = re.sub(r"`([^`\n]+)`", promote, segs[i])
+        segs[i] = re.sub(r"'([^'\n]+)'", promote, segs[i])
+        segs[i] = re.sub(r'"([^"\n]+)"', promote, segs[i])
     return "".join(segs)
 
 

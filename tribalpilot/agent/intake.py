@@ -22,7 +22,7 @@ from .tools import describe_tools, intake_tools, next_staged_id
 
 def feed(text: str, store: Store, llm, source: str = "expert",
          hint: str = "", history: list | None = None,
-         staged: list | None = None) -> dict:
+         staged: list | None = None, focus: str = "") -> dict:
     """One expert input → agent loop → {"reply", "saved"|"staged"}."""
     if llm is None or not llm.up():
         # offline floor: keep the raw input, say we can't learn yet
@@ -42,7 +42,7 @@ def feed(text: str, store: Store, llm, source: str = "expert",
         return {"reply": "agent offline — stored raw note "
                          f"#{fid}; teach again when the model is back",
                 "saved": [{"id": fid, "category": "notes"}]}
-    tools = intake_tools(store, source, staged=staged)
+    tools = intake_tools(store, source, staged=staged, focus=focus)
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
     user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
             + f"\n\n{text[:config.CTX_DOC]}")
@@ -62,7 +62,7 @@ def feed(text: str, store: Store, llm, source: str = "expert",
 
 def feed_stream(text: str, store: Store, llm, source: str = "expert",
                 hint: str = "", history: list | None = None,
-                staged: list | None = None):
+                staged: list | None = None, focus: str = ""):
     """feed() as an event generator — live steps + final answer."""
     if llm is None or not llm.up():
         if staged is not None:
@@ -87,7 +87,7 @@ def feed_stream(text: str, store: Store, llm, source: str = "expert",
                    "tools_used": [],
                    "saved": [{"id": fid, "category": "notes"}]}
         return
-    tools = intake_tools(store, source, staged=staged)
+    tools = intake_tools(store, source, staged=staged, focus=focus)
     system = INTAKE + "\nYour tools:\n" + describe_tools(tools)
     user = (f"[source: {source}]" + (f" [hint: {hint}]" if hint else "")
             + f"\n\n{text[:config.CTX_DOC]}")

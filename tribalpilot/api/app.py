@@ -471,7 +471,8 @@ async def feed(notes: str = Form(""),
         if not text.strip():
             continue
         r = run(text, store, llm, source=source, hint=hint,
-                history=list(_history(sid)), staged=buf)
+                history=list(_history(sid)), staged=buf,
+                focus=app_hint)
         replies.append(r["reply"])
         saved += r.get("saved", [])
         tools += r.get("tools_used", [])
@@ -521,7 +522,7 @@ async def feed_stream(notes: str = Form(""),
                 for ev in run(text, store, llm, source=source,
                               hint=hint,
                               history=list(_history(sid)),
-                              staged=buf):
+                              staged=buf, focus=app_hint):
                     if ev["type"] == "answer":
                         final = ev.get("text", "")
                     yield ev

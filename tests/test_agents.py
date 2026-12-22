@@ -34,6 +34,24 @@ def test_intake_saves_via_tool(store):
     assert store.facts("app1", "description")
 
 
+def test_intake_focus_blocks_cross_app(store):
+    """End-to-end: feed() with focus=app1 → the agent's attempt to
+    stage under app2 hits the refusal and lands in the reply instead
+    of the buffer."""
+    buf = []
+    llm = FakeLLM([
+        {"tool": "save_fact", "args": {"app": "app2",
+                                       "category": "notes",
+                                       "data": {"text": "x"}}},
+        {"text": "saved app1's facts; the doc also covers app2 — "
+                 "that belongs in its own session."},
+    ])
+    r = intake.feed("doc about app1, mentions app2", store, llm,
+                    staged=buf, focus="app1")
+    assert buf == []                     # refusal — nothing staged
+    assert "app2" in r["reply"]
+
+
 def test_intake_offline_floor(store):
     r = intake.feed("app1 runs on t-01", store, None)
     assert "offline" in r["reply"]
@@ -86,6 +104,66 @@ def test_tool_normalizes_spaced_name(store):
     assert "order svc" in out
 
 
+def test_save_fact_focus_guard(store):
+    """An app-scoped session refuses facts filed under other apps —
+    the refusal steers the model to record the relationship as the
+    focus app's own fact instead."""
+    from tribalpilot.agent.tools import intake_tools
+    buf = []
+    save_fact = next(t for t in intake_tools(
+        store, "expert", staged=buf, focus="app1")
+        if t.name == "save_fact")
+    # another app's fact → refused, nothing staged
+    out = save_fact.invoke({"app": "app2", "category": "notes",
+                            "data": {"text": "runs on y-01"}})
+    assert "refused" in out and buf == []
+    # a fact ABOUT app1 that merely mentions app2 stages fine — the
+    # mention builds the app1→app2 link edge
+    out = save_fact.invoke({"app": "app1", "category": "dependencies",
+                            "data": {"text": "expects tokens from app2"}})
+    assert "staged" in out
+    assert buf[0]["app"] == "app1"
+    # whisper spacing still resolves before the guard compares
+    out = save_fact.invoke({"app": "app 1", "category": "notes",
+                            "data": {"text": "x"}})
+    assert "staged" in out
+    # no focus → unrestricted (new-app / no-hint sessions)
+    buf2 = []
+    save_any = next(t for t in intake_tools(
+        store, "expert", staged=buf2) if t.name == "save_fact")
+    out = save_any.invoke({"app": "app2", "category": "notes",
+                           "data": {"text": "x"}})
+    assert "staged" in out and buf2[0]["app"] == "app2"
+
+
+def test_delete_fact_focus_guard(store):
+    """Recorded deletes bypass the staged review — in a scoped session
+    the guard must stop a recorded fact of ANOTHER app from being
+    wiped instantly. Reads stay unrestricted either way."""
+    from tribalpilot.agent.tools import intake_tools
+    mine = store.save_fact("app1", "notes", {"text": "mine"}, "e")
+    theirs = store.save_fact("app2", "notes", {"text": "theirs"}, "e")
+    delete_fact = next(t for t in intake_tools(
+        store, "expert", staged=[], focus="app1")
+        if t.name == "delete_fact")
+    # another app's recorded fact → refused, still there
+    out = delete_fact.invoke({"fact_id": theirs})
+    assert "refused" in out and store.facts("app2")
+    # own recorded fact → deletes (corrections still work)
+    out = delete_fact.invoke({"fact_id": mine})
+    assert "deleted" in out and store.facts("app1") == []
+    # unknown id → "no fact", not a refusal
+    assert "no fact" in delete_fact.invoke({"fact_id": 9999})
+    # staged ids are the session's own buffer — unaffected by owner
+    out = delete_fact.invoke({"fact_id": "s1"})
+    assert "no staged fact" in out
+    # no focus → cross-app delete allowed (unchanged behavior)
+    other = store.save_fact("app2", "notes", {"text": "y"}, "e")
+    unfocused = next(t for t in intake_tools(store, "expert", staged=[])
+                     if t.name == "delete_fact")
+    assert "deleted" in unfocused.invoke({"fact_id": other})
+
+
 def test_delete_fact_tool(store):
     from tribalpilot.agent.tools import intake_tools
     fid = store.save_fact("app1", "notes", {"text": "junk"}, "expert")
@@ -102,10 +180,12 @@ def test_flag_invented(store):
     # verbatim recorded command → untouched
     out = answer._flag_invented("run it with `app1ctl start`", store)
     assert "inferred" not in out
-    # invented inline command → flagged, recorded one untouched
+    # invented inline command → flagged, recorded one promoted to a
+    # fenced copyable box
     out = answer._flag_invented(
         "run `rm -rf /` then `app1ctl start`", store)
-    assert "rm -rf / (inferred)" in out and "`app1ctl start`" in out
+    assert "rm -rf / (inferred)" in out
+    assert "```sh\napp1ctl start\n```" in out
     # invented fenced block → labeled line
     out = answer._flag_invented("try:\n```sh\n./fake.sh\n```", store)
     assert "inferred: ./fake.sh" in out
@@ -116,6 +196,28 @@ def test_flag_invented(store):
     # plain identifier, no command-shape → never flagged
     out = answer._flag_invented("restart `app1` tonight", store)
     assert "inferred" not in out
+
+
+def test_promote_recorded_commands(store):
+    """Commands recorded verbatim get fenced → copyable boxes — even
+    when the model wrote them inline with backticks or quotes."""
+    store.save_fact("app1", "commands",
+                    {"items": [{"name": "start",
+                                "command": "app1ctl start"}]}, "expert")
+    # backticked + single-quoted + double-quoted all promote
+    out = answer._flag_invented(
+        "run 'app1ctl start', then `app1ctl start` "
+        'or "app1ctl start" again', store)
+    assert out.count("```sh\napp1ctl start\n```") == 3
+    # invented commands never promote
+    out = answer._flag_invented("try 'rm -rf /'", store)
+    assert "```" not in out
+    # recorded PROSE is not a command — 'payment gateway' is stored
+    # under a non-command key/category, so it stays inline text
+    store.save_fact("app1", "description",
+                    {"text": "payment gateway"}, "expert")
+    out = answer._flag_invented("it's a 'payment gateway'", store)
+    assert "```" not in out
 
 
 def test_embedded_call_edge_shapes():

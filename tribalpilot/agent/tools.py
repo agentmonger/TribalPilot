@@ -42,12 +42,18 @@ def _list_names(store: Store) -> str:
 
 
 def intake_tools(store: Store, source: str,
-                 staged: list | None = None) -> list:
+                 staged: list | None = None,
+                 focus: str = "") -> list:
     """Write-side tools for the expert-facing agent.
 
     `staged` — when a list is passed, save_fact/delete_fact operate on
     a review buffer (ids s1, s2…) instead of the real store; the API
     commits the buffer when the expert hits Apply.
+    `focus` — the app this session is teaching; when set, save_fact
+    refuses any other app name and delete_fact refuses recorded ids
+    owned by other apps, so a misfiled write can't land outside the
+    session (cross-app relationships still record as the focus app's
+    own 'dependencies'-style facts; reads stay unrestricted).
     """
 
     _PLACEHOLDERS = {"app", "app_name", "appname", "name", "unknown",
@@ -68,6 +74,14 @@ def intake_tools(store: Store, source: str,
         if name in _PLACEHOLDERS:
             return ("refused — that's a placeholder, not a real app "
                     "name; ask the expert which app they mean")
+        if focus and name != _norm(focus):
+            fn = _norm(focus)
+            return (f"refused — this session is teaching '{fn}'; "
+                    f"'{name}' is a different app. If {fn} depends on "
+                    f"{name}, record that as a {fn} fact (e.g. "
+                    f"category 'dependencies'); otherwise name {name} "
+                    "in your reply so the expert knows the input "
+                    "covers it")
         if staged is not None:
             sid = next_staged_id(staged)
             staged.append({"sid": sid, "app": name,
@@ -129,6 +143,11 @@ def intake_tools(store: Store, source: str,
                     return f"dropped staged fact {fid}"
             return f"no staged fact {fid}"
         if fid.isdigit():
+            owner = store.fact_app(int(fid))
+            if (focus and owner is not None
+                    and _norm(owner) != _norm(focus)):
+                return (f"refused — fact #{fid} belongs to '{owner}'; "
+                        f"this session only edits '{_norm(focus)}'")
             return (f"deleted fact #{fid}"
                     if store.delete_fact(int(fid))
                     else f"no fact #{fid}")
