@@ -7,6 +7,8 @@ body { margin:0; font:14px/1.5 system-ui,sans-serif; background:var(--bg); color
 header { padding:14px 24px; border-bottom:1px solid #26314a; display:flex;
          gap:16px; align-items:baseline; }
 header h1 { font-size:18px; margin:0; color:var(--accent); }
+header h1 img.logo { height:22px; width:22px; border-radius:5px;
+                     vertical-align:-4px; margin-right:7px; }
 header nav { display:flex; gap:2px; }
 nav a { background:none; border:none; color:var(--muted); font-size:14px;
         padding:8px 12px; cursor:pointer; border-bottom:2px solid transparent;

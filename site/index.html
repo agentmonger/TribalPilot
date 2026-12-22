@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TribalPilot — capture tribal knowledge, answer ops questions</title>
-<meta name="description" content="TribalPilot turns the tribal knowledge living in your experts' heads into a queryable, verified fact base. Local-first: Ollama + LangGraph, docker compose up.">
+<meta name="description" content="TribalPilot keeps a living, human-verified map of your application mesh — experts teach it in plain words, then anyone asks what depends on what. Local-first: any LLM, docker compose up.">
 <meta property="og:title" content="TribalPilot">
-<meta property="og:description" content="The ops assistant that learns from your experts — staged facts, human-approved, verbatim answers.">
+<meta property="og:description" content="Your bug isn't in the service that failed — it's three hops upstream. TribalPilot keeps a living, human-approved map of your app mesh.">
 <meta property="og:image" content="social-preview.png">
-<link rel="icon" type="image/png" href="logo-agentmonger.png">
+<link rel="icon" type="image/png" href="logo-tribalpilot.png">
 <style>
   :root {
     --bg:#0f1419; --panel:#1a2230; --text:#dbe4ee; --muted:#7d8aa0;
@@ -63,7 +63,9 @@
   /* features */
   h2 { font-size: 28px; font-weight: 750; letter-spacing: -0.01em; margin-bottom: 8px; }
   .section-sub { color: var(--muted); margin-bottom: 36px; }
+  .pain { padding: 0 0 56px; }
   .features { padding: 64px 0; }
+  .gains { color: var(--muted); font-size: 15px; margin-top: 26px; max-width: 720px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
   .card {
     background: var(--panel); border: 1px solid var(--border);
@@ -127,7 +129,7 @@
     <div class="brand-wrap">
       <a class="back" href="https://agentmonger.com">&#8592; agentmonger</a>
       <div class="brand">
-        <img src="logo-agentmonger.png" alt="TribalPilot">
+        <img src="logo-tribalpilot.png" alt="TribalPilot">
         <span>TribalPilot</span>
       </div>
     </div>
@@ -143,10 +145,11 @@
     <div class="badge">AGPL · local-first · docker compose up</div>
     <h1>The ops assistant that learns from <em>your experts</em></h1>
     <p class="sub">
-      Tribal knowledge lives in senior engineers' heads — and walks out the door
-      with them. TribalPilot captures it: experts teach in plain words, an agent
-      structures it into staged facts, and nothing lands until a human applies it.
-      Then anyone can ask — in a browser or from Slack.
+      Your production bug isn't in the service that failed — it's in the
+      service that fed it bad data three hops upstream. TribalPilot keeps a
+      living, human-verified map of your application mesh: experts teach it
+      in plain words, nothing lands until a human approves, then anyone can
+      ask "what depends on this?" — and get a sourced answer.
     </p>
     <div class="ctas">
       <a class="btn btn-primary" href="https://github.com/agentmonger/TribalPilot">Star on GitHub</a>
@@ -157,6 +160,25 @@
   <section class="demo">
     <video src="demo.mp4" poster="social-preview.png" controls playsinline></video>
     <p class="caption">Narrated walkthrough — project map → editor teaches cart-svc → facts staged → applied → answered verbatim.</p>
+  </section>
+
+  <section class="pain">
+    <h2>Sound familiar?</h2>
+    <p class="section-sub">Dozens of projects, hundreds of interconnected services — and nobody holds the whole map.</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Debugging isn't local anymore</h3>
+        <p>The service throwing errors is often the victim, not the cause — something three hops upstream fed it invalid data. Tracing that path across the project mesh is the real cost.</p>
+      </div>
+      <div class="card">
+        <h3>Blast radius is a guess</h3>
+        <p>A failure lands in production and the first question is "what else does this touch?" The answer lives in scattered docs — and in the heads of engineers who each know only their slice.</p>
+      </div>
+      <div class="card">
+        <h3>New joiners get the raw deal</h3>
+        <p>Months to learn what the mesh actually looks like — because it's never written down, and it changes with every release.</p>
+      </div>
+    </div>
   </section>
 
   <section class="features" id="features">
@@ -184,10 +206,11 @@
         <p>Paste a doc URL in a teach session — the agent fetches and distills it into staged facts. Knowledge record doubles as an audit trail.</p>
       </div>
       <div class="card">
-        <h3>Swap the model</h3>
-        <p>One env var — <code>TRIBALPILOT_MODEL</code>. llama3.1:8b by default; bigger models for sharper extraction, smaller for lighter boxes.</p>
+        <h3>Swap the model — or the provider</h3>
+        <p>One env var — <code>TRIBALPILOT_MODEL</code>. llama3.1:8b by default; bigger models for sharper extraction, smaller for lighter boxes. Runs on Ollama, an OpenAI-compatible gateway, or Claude.</p>
       </div>
     </div>
+    <p class="gains">Developers debugging across services. Testers chasing impact before a release. Architects keeping the picture honest. Newcomers who get the whole map on day one.</p>
   </section>
 
   <section class="how" id="how">
@@ -214,8 +237,8 @@
 
   <section class="install" id="install">
     <h2>Run it in one command</h2>
-    <p class="section-sub">Needs Docker + Ollama. No accounts, no cloud keys.</p>
-    <pre><span class="c"># needs Docker + Ollama</span>
+    <p class="section-sub">Needs Docker + an LLM endpoint. A host Ollama is found automatically — remote or hosted providers are env vars. No accounts, no cloud keys required.</p>
+    <pre><span class="c"># needs Docker + an LLM endpoint (host Ollama works out of the box)</span>
 git clone https://github.com/agentmonger/TribalPilot
 cd TribalPilot
 docker compose up</pre>
