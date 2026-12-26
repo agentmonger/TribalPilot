@@ -507,6 +507,36 @@ def test_apply_skips_unallocated(tmp_path, monkeypatch):
     assert s.facts("unattributed")
 
 
+def test_apply_executes_delete_proposals(tmp_path, monkeypatch):
+    """Staged {'delete': id} rows run store.delete_fact at Apply —
+    same permission check as saves (row app = the fact's owner)."""
+    monkeypatch.setenv("TRIBALPILOT_DB", str(tmp_path / "api.db"))
+    from tribalpilot.api import app as app_mod
+    monkeypatch.setattr(app_mod, "DB_FILE", tmp_path / "api.db")
+    c = TestClient(app_mod.app)
+
+    from tribalpilot.store import Store
+    s = Store(tmp_path / "api.db")
+    fid = s.save_fact("app1", "notes", {"text": "x"}, "e")
+    s.stage_put("expert@corp.com", "ctx", {
+        "sid": "s1", "app": "app1", "category": "delete",
+        "data": {"delete": fid, "text": f"delete fact #{fid}"},
+        "source": "e"})
+    H = _login(c, tmp_path / "api.db")
+    r = c.post("/api/feed/apply", data={"app_hint": "ctx"}, headers=H)
+    assert r.json()["applied"] == 1
+    assert not s.facts("app1")
+    # a proposal for an app the user can't edit stays staged
+    fid2 = s.save_fact("locked", "notes", {"text": "y"}, "e")
+    s.set_member("locked", "other@corp.com", "admin")
+    s.stage_put("expert@corp.com", "ctx", {
+        "sid": "s2", "app": "locked", "category": "delete",
+        "data": {"delete": fid2}, "source": "e"})
+    r = c.post("/api/feed/apply", data={"app_hint": "ctx"}, headers=H)
+    assert r.json()["skipped"] == 1
+    assert s.facts("locked")                   # untouched
+
+
 def test_apply_new_ctx_registers_app(tmp_path, monkeypatch):
     """A 'new app' buffer names an unregistered app — apply registers
     it under the rep's first project + makes them admin, so the

@@ -209,31 +209,67 @@ def test_save_fact_focus_guard(store):
 
 
 def test_delete_fact_focus_guard(store):
-    """Recorded deletes bypass the staged review — in a scoped session
-    the guard must stop a recorded fact of ANOTHER app from being
-    wiped instantly. Reads stay unrestricted either way."""
+    """Recorded deletes stage proposals — in a scoped session the
+    guard must stop a recorded fact of ANOTHER app from even being
+    proposed. Reads stay unrestricted either way."""
     from tribalpilot.agent.tools import intake_tools
     mine = store.save_fact("app1", "notes", {"text": "mine"}, "e")
     theirs = store.save_fact("app2", "notes", {"text": "theirs"}, "e")
+    buf = []
     delete_fact = next(t for t in intake_tools(
-        store, "expert", staged=[], focus="app1")
+        store, "expert", staged=buf, focus="app1")
         if t.name == "delete_fact")
-    # another app's recorded fact → refused, still there
+    # another app's recorded fact → refused, still there, no proposal
     out = delete_fact.invoke({"fact_id": theirs})
-    assert "refused" in out and store.facts("app2")
-    # own recorded fact → deletes (corrections still work)
+    assert "refused" in out and store.facts("app2") and not buf
+    # own recorded fact → staged proposal; nothing deleted yet
     out = delete_fact.invoke({"fact_id": mine})
-    assert "deleted" in out and store.facts("app1") == []
+    assert "staged" in out and buf[0]["data"]["delete"] == mine
+    assert store.facts("app1")
     # unknown id → "no fact", not a refusal
     assert "no fact" in delete_fact.invoke({"fact_id": 9999})
     # staged ids are the session's own buffer — unaffected by owner
-    out = delete_fact.invoke({"fact_id": "s1"})
+    out = delete_fact.invoke({"fact_id": "s9"})
     assert "no staged fact" in out
-    # no focus → cross-app delete allowed (unchanged behavior)
+    # no focus → cross-app delete PROPOSAL allowed (review is Apply)
     other = store.save_fact("app2", "notes", {"text": "y"}, "e")
-    unfocused = next(t for t in intake_tools(store, "expert", staged=[])
-                     if t.name == "delete_fact")
-    assert "deleted" in unfocused.invoke({"fact_id": other})
+    buf2 = []
+    unfocused = next(t for t in intake_tools(
+        store, "expert", staged=buf2) if t.name == "delete_fact")
+    assert "staged" in unfocused.invoke({"fact_id": other})
+    assert buf2[0]["data"]["delete"] == other
+
+
+def test_delete_fact_staged_proposal(store):
+    """Recorded deletes stage for review instead of executing —
+    the injected-doc wipe vector. Dedupes repeats."""
+    from tribalpilot.agent.tools import intake_tools
+    fid = store.save_fact("app1", "description",
+                          {"text": "order svc"}, "expert")
+    buf = []
+    delete_fact = next(t for t in intake_tools(
+        store, "expert", staged=buf, focus="app1")
+        if t.name == "delete_fact")
+    assert "staged" in delete_fact.invoke({"fact_id": fid})
+    assert (buf[0]["category"] == "delete"
+            and buf[0]["app"] == "app1"
+            and buf[0]["data"]["delete"] == fid)
+    assert store.facts("app1")                 # nothing ran yet
+    assert "already" in delete_fact.invoke({"fact_id": fid})
+
+
+def test_delete_fact_refused_from_source_material(store):
+    """link/file payloads can never trigger deletions — only the
+    expert's own chat can."""
+    from tribalpilot.agent.tools import intake_tools
+    fid = store.save_fact("app1", "description", {"text": "x"},
+                          "expert")
+    buf = []
+    delete_fact = next(t for t in intake_tools(
+        store, "link", staged=buf, focus="app1")
+        if t.name == "delete_fact")
+    assert "refused" in delete_fact.invoke({"fact_id": fid})
+    assert not buf and store.facts("app1")
 
 
 def test_delete_fact_tool(store):

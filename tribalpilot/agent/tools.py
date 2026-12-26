@@ -130,9 +130,10 @@ def intake_tools(store: Store, source: str,
     @tool
     def delete_fact(fact_id: str | int) -> str:
         """Delete a fact — a staged id like `s3` (proposed but not
-        applied yet) or a recorded fact id like `17` (shown in
-        get_facts output). Use when the expert corrects or retracts
-        something, or a fact is wrong/junk."""
+        applied yet) drops right away; a recorded fact id like `17`
+        (shown in get_facts output) stages a deletion proposal the
+        expert confirms at Apply. Use when the expert corrects or
+        retracts something, or a fact is wrong/junk."""
         fid = str(fact_id).strip().lower()
         if fid.startswith("s") and fid[1:].isdigit():
             if staged is None:
@@ -143,13 +144,37 @@ def intake_tools(store: Store, source: str,
                     return f"dropped staged fact {fid}"
             return f"no staged fact {fid}"
         if fid.isdigit():
-            owner = store.fact_app(int(fid))
+            num = int(fid)
+            owner = store.fact_app(num)
             if (focus and owner is not None
                     and _norm(owner) != _norm(focus)):
                 return (f"refused — fact #{fid} belongs to '{owner}'; "
                         f"this session only edits '{_norm(focus)}'")
+            if owner is None:
+                return f"no fact #{fid}"
+            if source in ("link", "file"):
+                # injection guard: deletions may only follow the
+                # expert's own chat — never a doc/link's say
+                return ("refused — source material can't trigger "
+                        "deletions; the expert must ask in chat")
+            if staged is not None:
+                # recorded deletes were instant + silent — now they
+                # stage like saves so Apply is the review gate
+                if any(s["data"].get("delete") == num
+                       and not s.get("deleted") for s in staged):
+                    return (f"deletion of fact #{fid} already "
+                            "proposed")
+                sid = next_staged_id(staged)
+                staged.append({"sid": sid, "app": owner,
+                               "category": "delete",
+                               "data": {"delete": num,
+                                        "text": f"delete fact "
+                                                f"#{num}"},
+                               "source": source})
+                return (f"staged deletion of fact #{fid} as {sid} — "
+                        "pending expert review at Apply")
             return (f"deleted fact #{fid}"
-                    if store.delete_fact(int(fid))
+                    if store.delete_fact(num)
                     else f"no fact #{fid}")
         return "pass a fact id like `s3` (staged) or `17` (recorded)"
 

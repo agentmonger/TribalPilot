@@ -587,10 +587,18 @@ def feed_apply(app_hint: str = Form(""), new_app: str = Form(""),
     # reported back as skipped
     allowed = [s for s in pending if s["app"] in store.apps()
                and store.can(user, s["app"], "editor")]
-    saved = [{"id": store.save_fact(s["app"], s["category"],
-                                    s["data"], user),
-              "app": s["app"], "category": s["category"]}
-             for s in allowed]
+    saved = []
+    for s in allowed:
+        if s["data"].get("delete") is not None:
+            # a staged deletion proposal — the row's app is the fact's
+            # owner, so the `allowed` filter already permission-checked
+            store.delete_fact(int(s["data"]["delete"]))
+            saved.append({"id": int(s["data"]["delete"]),
+                          "app": s["app"], "category": "delete"})
+        else:
+            saved.append({"id": store.save_fact(
+                              s["app"], s["category"], s["data"], user),
+                          "app": s["app"], "category": s["category"]})
     for s in allowed:
         store.stage_delete(user, ctx, s["sid"])
     return {"applied": len(saved), "saved": saved,
